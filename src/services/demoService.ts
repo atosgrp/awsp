@@ -1,0 +1,380 @@
+import { Demo, User, DemoRun } from '../types';
+import { auth, db, googleProvider, loginWithGoogle, handleRedirectResult, signOut, doc, getDoc, setDoc, collection, getDocs, query, where, addDoc, deleteDoc, updateDoc, onSnapshot } from '../lib/firebase';
+import { orderBy } from 'firebase/firestore';
+
+const STORAGE_KEY = 'demo_station_data';
+const RUNS_KEY = 'demo_station_runs';
+
+const ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId: string | undefined;
+    email: string | null | undefined;
+    emailVerified: boolean | undefined;
+    isAnonymous: boolean | undefined;
+    tenantId: string | null | undefined;
+    providerInfo: {
+      providerId: string;
+      displayName: string | null;
+      email: string | null;
+      photoUrl: string | null;
+    }[];
+  }
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData.map(provider => ({
+        providerId: provider.providerId,
+        displayName: provider.displayName,
+        email: provider.email,
+        photoUrl: provider.photoURL
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export const downloadMarkdown = (markdown: string, filename: string) => {
+  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8;' });
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+};
+
+export const exportDemoToMarkdown = (demo: Demo): string => {
+  let md = `# Demo: ${demo.title}\n\n`;
+  md += `**Category:** ${demo.category}\n\n`;
+  
+  md += `## Description\n${demo.description}\n\n`;
+  
+  if (demo.valueProposition) md += `## Value Proposition\n${demo.valueProposition}\n\n`;
+  if (demo.importanceAndInnovation) md += `## Importance & Innovation\n${demo.importanceAndInnovation}\n\n`;
+  if (demo.demoIntro) md += `## Demo Intro\n${demo.demoIntro}\n\n`;
+  if (demo.instructions) md += `## Instructions\n${demo.instructions}\n\n`;
+  if (demo.scriptOutline) md += `## Script Outline\n${demo.scriptOutline}\n\n`;
+  if (demo.closingRemarks) md += `## Closing Remarks\n${demo.closingRemarks}\n\n`;
+  if (demo.demoUrl) md += `## Demo URL\n${demo.demoUrl}\n\n`;
+  
+  if (demo.codeSamples && demo.codeSamples.length > 0) {
+    md += `## Code Samples\n\n`;
+    demo.codeSamples.forEach(code => {
+      md += `### ${code.label}\n`;
+      md += `\`\`\`${code.language.toLowerCase()}\n${code.code}\n\`\`\`\n\n`;
+    });
+  }
+
+  return md;
+};
+
+export const demoService = {
+  getDemos: async (): Promise<Demo[]> => {
+    try {
+      const demosSnap = await getDocs(query(collection(db, 'demos'), orderBy('title')));
+      const demos = demosSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() as object) } as Demo));
+      
+      // Migration logic: If Firestore is empty but localStorage has data, migrate it
+      if (demos.length === 0) {
+        const localData = localStorage.getItem(STORAGE_KEY);
+        if (localData) {
+          const localDemos: Demo[] = JSON.parse(localData);
+          if (localDemos.length > 0) {
+            console.log('Migrating demos from localStorage to Firestore...');
+            for (const demo of localDemos) {
+              const { id, ...demoData } = demo;
+              await setDoc(doc(db, 'demos', id), demoData);
+            }
+            return localDemos;
+          }
+        }
+      }
+      
+      return demos;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'demos');
+      return [];
+    }
+  },
+
+  saveDemo: async (demo: Demo) => {
+    try {
+      const { id, ...demoData } = demo;
+      await setDoc(doc(db, 'demos', id), demoData);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `demos/${demo.id}`);
+    }
+  },
+
+  deleteDemo: async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'demos', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `demos/${id}`);
+    }
+  },
+  
+  // Firebase Auth Methods
+  loginWithGoogle: async (): Promise<void> => {
+    console.log('Initiating Google login redirect...');
+    await loginWithGoogle();
+  },
+
+  handleLoginRedirect: async (): Promise<User | null> => {
+    console.log('Checking for login redirect result...');
+    const result = await handleRedirectResult();
+    if (!result) {
+      console.log('No redirect result found.');
+      return null;
+    }
+    
+    const firebaseUser = result.user;
+    return await demoService.processAuthenticatedUser(firebaseUser);
+  },
+
+  processAuthenticatedUser: async (firebaseUser: any): Promise<User> => {
+    if (!firebaseUser.email) throw new Error('No email found in Google account');
+    
+    // Normalize email to lowercase
+    const email = firebaseUser.email.toLowerCase();
+    console.log('Auth Status: [Logged In], Email:', email);
+
+    // Identity Settling: Wait for token propagation
+    console.log('Identity Settling: Waiting 500ms...');
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    // Domain Lock: Only allow @atos.net or @eviden.com
+    if (!email.endsWith('@atos.net') && !email.endsWith('@eviden.com')) {
+      console.warn('Auth Status: [Logged In], Whitelist Status: [Domain Rejected]');
+      await signOut(auth);
+      throw new Error('UNAUTHORIZED: Access Denied. Only @atos.net or @eviden.com emails are allowed.');
+    }
+
+    // Check if user is a bootstrap admin
+    const isBootstrapAdmin = ADMIN_EMAILS.includes(email);
+
+    // Verify email exists in Authorized_Users collection using a query (case-insensitive)
+    const authQuery = query(collection(db, 'Authorized_Users'), where('email', '==', email));
+    let authDoc = null;
+    try {
+      const authSnap = await getDocs(authQuery);
+      if (!authSnap.empty) {
+        authDoc = authSnap.docs[0];
+      }
+    } catch (e) {
+      console.warn('Whitelist Status: [Error] - Could not fetch auth doc');
+    }
+
+    if (!authDoc && !isBootstrapAdmin) {
+      console.warn('Auth Status: [Logged In], Whitelist Status: [Not Found]');
+      await signOut(auth);
+      throw new Error('UNAUTHORIZED: Access Denied. Your account is not on the Atos authorized list.');
+    }
+
+    // Now check/create the user document
+    const userDocRef = doc(db, 'users', firebaseUser.uid);
+    let userDoc = await getDoc(userDocRef);
+    
+    if (!userDoc.exists()) {
+      console.log('Whitelist Status: [Found] - Creating new user document.');
+      const data = authDoc ? (authDoc.data() as any) : null;
+      
+      await setDoc(userDocRef, {
+        email: email,
+        role: data?.role || (isBootstrapAdmin ? 'admin' : 'user'),
+        uid: firebaseUser.uid,
+        displayName: firebaseUser.displayName || '',
+        photoURL: firebaseUser.photoURL || '',
+        createdAt: Date.now(),
+        lastActive: Date.now()
+      });
+      userDoc = await getDoc(userDocRef);
+    } else {
+      console.log('Whitelist Status: [Found] - User document exists.');
+      // Update last active
+      await setDoc(userDocRef, { lastActive: Date.now() }, { merge: true });
+    }
+
+    const data = userDoc.data() as any;
+    console.log('Login successful. Role:', data.role);
+    return {
+      id: firebaseUser.uid,
+      email: email,
+      role: data.role,
+      lastActive: data.lastActive,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      displayName: data.displayName
+    };
+  },
+
+  logout: async () => {
+    await signOut(auth);
+  },
+
+  subscribeToUser: (userId: string, callback: (user: User | null) => void) => {
+    const userDocRef = doc(db, 'users', userId);
+    return onSnapshot(userDocRef, (doc) => {
+      if (doc.exists()) {
+        const data = doc.data();
+        callback({
+          id: doc.id,
+          email: data.email,
+          role: data.role,
+          lastActive: data.lastActive,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          displayName: data.displayName
+        });
+      } else {
+        callback(null);
+      }
+    }, (error) => {
+      handleFirestoreError(error, OperationType.GET, `users/${userId}`);
+    });
+  },
+
+  getCurrentUser: (): User | null => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser || !firebaseUser.email) return null;
+    
+    return {
+      id: firebaseUser.uid,
+      email: firebaseUser.email,
+      role: ADMIN_EMAILS.includes(firebaseUser.email) ? 'admin' : 'user', // Fallback check
+      lastActive: Date.now()
+    };
+  },
+
+  // User Management (Admin only)
+  updateUserProfile: async (userId: string, firstName: string, lastName: string) => {
+    try {
+      const userDocRef = doc(db, 'users', userId);
+      await updateDoc(userDocRef, {
+        firstName,
+        lastName,
+        displayName: `${firstName} ${lastName}`.trim()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
+    }
+  },
+
+  getAllUsers: async (): Promise<User[]> => {
+    try {
+      const usersSnap = await getDocs(collection(db, 'users'));
+      return usersSnap.docs.map(doc => ({
+        id: doc.id,
+        ...(doc.data() as object)
+      } as User));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'users');
+      return [];
+    }
+  },
+
+  updateUserRole: async (userId: string, role: 'admin' | 'user') => {
+    try {
+      const userDocRef = doc(db, 'users', userId);
+      await setDoc(userDocRef, { role }, { merge: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
+    }
+  },
+
+  deleteUser: async (userId: string) => {
+    try {
+      const userDocRef = doc(db, 'users', userId);
+      await deleteDoc(userDocRef);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `users/${userId}`);
+    }
+  },
+
+  addUser: async (email: string, role: 'admin' | 'user') => {
+    try {
+      // Check if user already exists in Authorized_Users
+      const authDocRef = doc(db, 'Authorized_Users', email);
+      const authDoc = await getDoc(authDocRef);
+      if (authDoc.exists()) {
+        throw new Error('User with this email is already authorized.');
+      }
+
+      await setDoc(authDocRef, {
+        email,
+        role,
+        addedAt: Date.now()
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `Authorized_Users/${email}`);
+    }
+  },
+
+  recordDemoRun: async (run: Omit<DemoRun, 'id' | 'runAt' | 'userId'>) => {
+    const user = demoService.getCurrentUser();
+    if (!user) return;
+
+    const newRun = {
+      ...run,
+      runAt: Date.now(),
+      userId: user.id
+    };
+    
+    try {
+      await addDoc(collection(db, 'runs'), newRun);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'runs');
+    }
+  },
+
+  getDemoRuns: async (role?: 'admin' | 'user'): Promise<DemoRun[]> => {
+    try {
+      const user = demoService.getCurrentUser();
+      if (!user) return [];
+
+      const activeRole = role || user.role;
+
+      let q;
+      if (activeRole === 'admin') {
+        q = query(collection(db, 'runs'), orderBy('runAt', 'desc'));
+      } else {
+        q = query(collection(db, 'runs'), where('userId', '==', user.id), orderBy('runAt', 'desc'));
+      }
+
+      const runsSnap = await getDocs(q);
+      const runs = runsSnap.docs.map(doc => ({ id: doc.id, ...(doc.data() as object) } as DemoRun));
+
+      return runs;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'runs');
+      return [];
+    }
+  }
+};

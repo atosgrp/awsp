@@ -1,0 +1,126 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID or email)
+// Fields:
+//   - email: string (required)
+//   - role: string (required, enum: ['admin', 'user'])
+//   - createdAt: number (required)
+//   - lastActive: number (optional)
+//   - uid: string (optional)
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAuthorizedDomain() {
+      return isAuthenticated() && (request.auth.token.email.matches('.*@atos\\.net$') || request.auth.token.email.matches('.*@eviden\\.com$'));
+    }
+
+    function isVerifiedUser() {
+      return isAuthorizedDomain() && (isBootstrapAdmin() || exists(/databases/$(database)/documents/users/$(request.auth.uid)));
+    }
+
+    function isBootstrapAdmin() {
+      return isAuthenticated() && request.auth.token.email_verified == true && (
+        request.auth.token.email == "rob.duffy@atos.net" ||
+        request.auth.token.email == "rob.duffy@eviden.com"
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isVerifiedUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /Authorized_Users/{email} {
+      allow read, write: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow create: if isAuthorizedDomain() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == 'user'));
+      allow update: if isVerifiedUser() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == resource.data.role));
+      allow delete: if isAdmin();
+    }
+
+    match /demos/{demoId} {
+      allow read: if isVerifiedUser();
+      allow write: if isAdmin();
+    }
+
+    match /runs/{runId} {
+      allow read: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /Next26_Leads/{leadId} {
+      allow read: if isVerifiedUser() && (resource.data.atosOwnerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && request.resource.data.atosOwnerId == request.auth.uid;
+      allow update, delete: if isVerifiedUser() && (resource.data.atosOwnerId == request.auth.uid || isAdmin());
+    }
+
+    match /Next26_Photos/{photoId} {
+      allow read: if isVerifiedUser();
+      allow create: if isVerifiedUser() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /Next26_BingoBoards/{boardId} {
+      allow read: if isVerifiedUser();
+      allow create: if isVerifiedUser() && request.resource.data.userId == request.auth.uid && boardId == request.auth.uid;
+      allow update: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /Next26_Knowledge/{docId} {
+      allow read: if isVerifiedUser();
+      allow create: if isAdmin();
+      allow update: if isAdmin() || (request.resource.data.workerSecret == 'atos-intel-worker-2026');
+      allow delete: if isAdmin();
+    }
+
+    match /team_pins/{pinId} {
+      allow read: if isVerifiedUser();
+      allow create: if isVerifiedUser() && request.auth.uid == pinId;
+      allow update: if isVerifiedUser() && resource.data.userId == request.auth.uid;
+      allow delete: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /Live_Briefing_Feed/{briefingId} {
+      allow read: if isVerifiedUser();
+      allow create, update: if isAdmin() || (request.resource.data.workerSecret == 'atos-intel-worker-2026');
+      allow delete: if isAdmin();
+    }
+
+    match /Moderation_Logs/{logId} {
+      allow read, create: if isAdmin();
+    }
+
+    match /System_Config/{configId} {
+      allow read: if true;
+      allow write: if isAdmin() || request.resource.data.workerSecret == 'atos-intel-worker-2026';
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

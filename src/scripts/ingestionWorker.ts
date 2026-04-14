@@ -1,0 +1,120 @@
+import { initializeApp } from 'firebase/app';
+import { getFirestore, collection, getDocs, setDoc, doc, query, where, orderBy, limit } from 'firebase/firestore';
+import { GoogleGenAI, Type } from '@google/genai';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Load config
+const configPath = path.resolve(__dirname, '../../firebase-applet-config.json');
+const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+if (!GEMINI_API_KEY) {
+  console.error('GEMINI_API_KEY is required');
+  process.exit(1);
+}
+
+const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+
+async function embedText(text: string): Promise<number[]> {
+  const response = await ai.models.embedContent({
+    model: 'gemini-embedding-2-preview',
+    contents: [{ role: 'user', parts: [{ text }] }]
+  });
+  return response.embeddings[0].values;
+}
+
+async function runIngestion() {
+  console.log('Starting ingestion worker (Client Mode with Secret)...');
+
+  try {
+    // 1. Fetch current docs for context
+    const docsSnap = await getDocs(collection(db, 'Next26_Knowledge'));
+    const docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
+
+    // 2. Fetch live updates using Gemini Search
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-flash-preview',
+      contents: [{
+        role: 'user',
+        parts: [{
+          text: `Search for the latest news and announcements from Google Cloud or Google Next. 
+          Return a JSON array of the top 5 most important updates. 
+          
+          For each update, you MUST generate:
+          - title: A short, catchy title
+          - summary: A 1-2 sentence summary
+          - url: A link to the news
+          
+          - atos_strategic_value: (THE "SO WHAT" LOGIC) 
+            Compare the update against Atos’s core specializations: Data Analytics, Cloud Infrastructure, Cybersecurity, and GenAI.
+            Write a 2-3 sentence internal brief explaining the direct value-add for Atos and its clients.
+          
+          - outreach_icebreaker_text: (THE "ICEBREAKER" LOGIC)
+            A professional, brief, one-sentence conversation starter for a follow-up email.
+            Use the placeholder [Area of Interest] which will be replaced later.
+
+          Atos Documents for context:
+          ${JSON.stringify(docContext, null, 2)}`
+        }]
+      }],
+      config: {
+        tools: [{ googleSearch: {} }],
+        responseMimeType: "application/json",
+      }
+    });
+
+    const updates = JSON.parse(response.text || '[]');
+    console.log(`Found ${updates.length} potential updates.`);
+
+    for (const update of updates) {
+      const urlHash = crypto.createHash('md5').update(update.url).digest('hex');
+      
+      // 3. Deduplication check
+      const q = query(collection(db, 'Live_Briefing_Feed'), where('urlHash', '==', urlHash));
+      const existing = await getDocs(q);
+      
+      if (existing.empty) {
+        console.log(`New update found: ${update.title}`);
+        
+        // 4. Vectorization
+        const fullTextForEmbedding = `${update.title} ${update.summary} ${update.atos_strategic_value}`;
+        const embedding = await embedText(fullTextForEmbedding);
+        
+        const newBriefing = {
+          ...update,
+          id: `update-${Date.now()}-${urlHash.substring(0, 8)}`,
+          timestamp: Date.now(),
+          urlHash,
+          embedding,
+          workerSecret: 'atos-intel-worker-2026'
+        };
+        
+        // 5. Save to Firestore
+        await setDoc(doc(db, 'Live_Briefing_Feed', newBriefing.id), newBriefing);
+        console.log(`Saved: ${update.title}`);
+      } else {
+        console.log(`Skipping duplicate: ${update.title}`);
+      }
+    }
+
+    console.log('Ingestion completed successfully.');
+  } catch (error: any) {
+    let message = error.message || String(error);
+    if (message.includes('API key expired')) {
+      console.error('CRITICAL: Gemini API key has expired. Please update it in the AI Studio Settings.');
+    } else {
+      console.error('Ingestion failed:', error);
+    }
+  }
+}
+
+runIngestion();

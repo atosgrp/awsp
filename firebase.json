@@ -1,0 +1,14 @@
+{
+  "hosting": {
+    "public": "dist",
+    "rewrites": [
+      {
+        "source": "**",
+        "run": {
+          "serviceId": "atos-go-next",
+          "region": "us-west1"
+        }
+      }
+    ]
+  }
+}

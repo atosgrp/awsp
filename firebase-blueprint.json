@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Application user profile and role",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User's Google email address"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "user"],
+          "description": "User's access level"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Timestamp when the user first logged in"
+        },
+        "lastActive": {
+          "type": "number",
+          "description": "Timestamp of the user's last activity"
+        }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "Demo": {
+      "title": "Demo",
+      "description": "Google Cloud demonstration content",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "valueProposition": { "type": "string" },
+        "instructions": { "type": "string" },
+        "scriptOutline": { "type": "string" },
+        "demoUrl": { "type": "string" },
+        "demoIntro": { "type": "string" },
+        "introImages": { "type": "array", "items": { "type": "string" } },
+        "closingRemarks": { "type": "string" },
+        "importanceAndInnovation": { "type": "string" },
+        "architectureMapUrl": { "type": "string" },
+        "category": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "codeSamples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "code": { "type": "string" },
+              "language": { "type": "string" }
+            }
+          }
+        }
+      },
+      "required": ["title", "description", "category", "createdAt"]
+    },
+    "DemoRun": {
+      "title": "DemoRun",
+      "description": "Record of a demo being launched",
+      "type": "object",
+      "properties": {
+        "demoId": { "type": "string" },
+        "demoTitle": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "customerCompany": { "type": "string" },
+        "runAt": { "type": "number" },
+        "userId": { "type": "string" }
+      },
+      "required": ["demoId", "demoTitle", "runAt", "userId"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Networking lead captured during Google Next 2026",
+      "type": "object",
+      "properties": {
+        "atosOwner": { "type": "string" },
+        "atosOwnerId": { "type": "string" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "company": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "areasOfInterest": { "type": "array", "items": { "type": "string" } },
+        "heatRating": { "type": "number" },
+        "voiceNote": { "type": "string" },
+        "linkedInUrl": { "type": "string" },
+        "capturedOn": { "type": "number" }
+      },
+      "required": ["atosOwner", "atosOwnerId", "capturedOn"]
+    },
+    "Photo": {
+      "title": "Photo",
+      "description": "A photo captured for the Team Gallery or Bingo",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "bingoChallenge": { "type": "string" },
+        "type": { "type": "string", "enum": ["bingo", "general"] }
+      },
+      "required": ["url", "thumbnailUrl", "ownerId", "ownerName", "timestamp", "type"]
+    },
+    "BingoBoard": {
+      "title": "BingoBoard",
+      "description": "A user's Bingo board state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "tiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "challenge": { "type": "string" },
+              "completed": { "type": "boolean" },
+              "photoId": { "type": "string" },
+              "thumbnailUrl": { "type": "string" }
+            }
+          }
+        },
+        "completedCount": { "type": "number" }
+      },
+      "required": ["userId", "userName", "tiles", "completedCount"]
+    },
+    "KnowledgeDoc": {
+      "title": "KnowledgeDoc",
+      "description": "Uploaded knowledge document for Atos Intel",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "filename": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "data": { "type": "string" },
+        "uploadedBy": { "type": "string" },
+        "uploadedAt": { "type": "number" }
+      },
+      "required": ["title", "filename", "mimeType", "data", "uploadedBy", "uploadedAt"]
+    },
+    "LiveBriefing": {
+      "title": "LiveBriefing",
+      "description": "Live Google Cloud update with Atos strategic value",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "url": { "type": "string" },
+        "relevantDocId": { "type": "string" },
+        "atos_strategic_value": { "type": "string" },
+        "outreach_icebreaker_text": { "type": "string" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["title", "summary", "atos_strategic_value", "outreach_icebreaker_text", "timestamp"]
+    },
+    "AuthorizedUser": {
+      "title": "AuthorizedUser",
+      "description": "Whitelisted email for platform access",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "addedAt": { "type": "number" }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/Authorized_Users/{email}": {
+      "schema": "AuthorizedUser",
+      "description": "Whitelist of authorized Atos emails"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Collection of user profiles keyed by Firebase Auth UID"
+    },
+    "/demos/{demoId}": {
+      "schema": "Demo",
+      "description": "Collection of demo content"
+    },
+    "/runs/{runId}": {
+      "schema": "DemoRun",
+      "description": "Collection of demo run records"
+    },
+    "/Next26_Leads/{leadId}": {
+      "schema": "Lead",
+      "description": "Collection of leads captured at Google Next 2026"
+    },
+    "/Next26_Photos/{photoId}": {
+      "schema": "Photo",
+      "description": "Collection of photos for the Team Gallery"
+    },
+    "/Next26_BingoBoards/{boardId}": {
+      "schema": "BingoBoard",
+      "description": "Collection of Bingo boards keyed by User ID"
+    },
+    "/Next26_Knowledge/{docId}": {
+      "schema": "KnowledgeDoc",
+      "description": "Collection of knowledge documents for Atos Intel"
+    },
+    "/Live_Briefing_Feed/{briefingId}": {
+      "schema": "LiveBriefing",
+      "description": "Collection of live briefing updates with strategic value"
+    }
+  }
+}

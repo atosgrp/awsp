@@ -1,0 +1,5 @@
+{
+  "name": "Atos Go Next",
+  "description": "The professional platform for Atos sales enablement, featuring 'The Pulse' live intelligence feed, demo management, and AI-powered strategy analysis.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"]
+}
