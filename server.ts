@@ -8,8 +8,33 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import admin from 'firebase-admin';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
+import { genkit, z } from 'genkit';
+import { googleAI, gemini15Flash } from '@genkit-ai/googleai';
 
 dotenv.config();
+
+// Initialize Genkit
+const ai = genkit({
+  plugins: [
+    googleAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY }),
+  ],
+});
+
+// Define Genkit Flow
+const atosGoNextFlow = ai.defineFlow(
+  {
+    name: 'atosGoNextFlow',
+    inputSchema: z.string(),
+    outputSchema: z.string(),
+  },
+  async (prompt) => {
+    const llmResponse = await ai.generate({
+      model: gemini15Flash,
+      prompt: prompt,
+    });
+    return llmResponse.text;
+  }
+);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -92,6 +117,21 @@ async function startServer() {
   // API Routes
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  app.post('/api/gemini', async (req, res) => {
+    const { prompt } = req.body;
+    if (!prompt) {
+      return res.status(400).json({ error: 'Prompt is required' });
+    }
+
+    try {
+      const response = await atosGoNextFlow(prompt);
+      res.json({ text: response });
+    } catch (error: any) {
+      console.error('Genkit Flow Error:', error);
+      res.status(500).json({ error: 'AI service failed to respond. Please try again.' });
+    }
   });
 
   app.post('/api/internal/ingest', async (req, res) => {

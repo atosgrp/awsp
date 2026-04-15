@@ -59,7 +59,7 @@ export class ErrorBoundary extends Component<Props, State> {
             >
               Refresh Page
             </button>
-            {(process.env.NODE_ENV === 'development' || isFirestoreError) && (
+            {(import.meta.env.MODE === 'development' || isFirestoreError) && (
               <div className="mt-8 text-left">
                 <p className="text-xs font-bold text-gray-400 uppercase mb-2">Error Details</p>
                 <pre className="p-4 bg-gray-100 rounded-xl text-xs overflow-auto max-h-40 text-red-600">

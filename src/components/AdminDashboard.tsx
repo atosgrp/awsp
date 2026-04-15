@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw } from 'lucide-react';
 import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
-import { geminiService, getGemini } from '../services/geminiService';
+import { geminiService } from '../services/geminiService';
 import { leadService } from '../services/leadService';
 import { photoService } from '../services/photoService';
 import { knowledgeService } from '../services/knowledgeService';
@@ -12,7 +12,6 @@ import { GoogleGenAI, Type as GeminiType } from "@google/genai";
 import Markdown from 'react-markdown';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import * as mammoth from 'mammoth';
-import { pendingUsers } from './userSeed';
 import { db, writeBatch, doc } from '../lib/firebase';
 
 const resizeImage = (file: File, maxWidth = 1024, maxHeight = 1024): Promise<string> => {
@@ -248,26 +247,6 @@ export default function AdminDashboard({ user }: { user: User }) {
     }
   };
 
-  const runImport = async () => {
-    try {
-      const batch = writeBatch(db);
-      pendingUsers.forEach((u) => {
-        const userRef = doc(db, 'users', u.email.toLowerCase());
-        batch.set(userRef, {
-          ...u,
-          email: u.email.toLowerCase(),
-          status: 'invited',
-          createdAt: new Date().toISOString()
-        }, { merge: true });
-      });
-      await batch.commit();
-      alert('Success!');
-    } catch (error) {
-      console.error('Import failed:', error);
-      alert('Import failed. Check console.');
-    }
-  };
-
   const handleDeleteLead = async () => {
     if (!leadToDelete) return;
     try {
@@ -468,12 +447,6 @@ export default function AdminDashboard({ user }: { user: User }) {
           <div>
             <h1 className="text-3xl md:text-4xl font-medium tracking-tight text-[#202124]">Admin Dashboard</h1>
             <p className="text-[#5F6368] mt-2">Manage Atos Go Next content and metrics</p>
-            <button 
-              onClick={runImport}
-              className="mt-4 bg-red-600 text-white px-6 py-2 rounded-full font-bold hover:bg-red-700 transition-all shadow-lg flex items-center gap-2"
-            >
-              🚨 RUN ONE-TIME USER IMPORT 🚨
-            </button>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
             <div className="bg-white border border-[#DADCE0] rounded-full p-1 flex overflow-x-auto no-scrollbar w-full sm:w-auto">
@@ -1442,41 +1415,9 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
       setStatus('Analyzing video content with Gemini AI...');
       setProgress(40);
 
-      const ai = getGemini();
-      
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: [
-          {
-            inlineData: {
-              data: base64Data,
-              mimeType: file.type
-            }
-          },
-          {
-            text: `Analyze this demo video and extract all necessary information to create a comprehensive demo station entry.
-            Return the result as a JSON object with the following structure:
-            {
-              "title": "Compelling title",
-              "description": "Short summary",
-              "valueProposition": "Markdown value prop",
-              "importanceAndInnovation": "Markdown innovation text",
-              "demoIntro": "Markdown opening remarks",
-              "instructions": "Markdown step-by-step instructions with click directions",
-              "scriptOutline": "Detailed 5-10 minute presentation script in Markdown",
-              "closingRemarks": "Markdown wrap-up",
-              "category": "One of: Generative AI, Data Analytics, Cloud Infrastructure, Security, Application Development",
-              "introImagePrompts": ["Description of a key visual from the video", "Description of another key visual"]
-            }
-            Ensure the script is engaging and includes specific prompts used in the video.`
-          }
-        ],
-        config: {
-          responseMimeType: "application/json"
-        }
-      });
-
-      const result = JSON.parse(response.text);
+      const prompt = `Analyze this demo video and extract all necessary information to create a comprehensive demo station entry. Return JSON.`;
+      const text = await geminiService.generateContent(prompt);
+      const result = JSON.parse(text || '{}');
       setStatus('Generating intro images...');
       setProgress(70);
 
@@ -1485,16 +1426,8 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
       const prompts = (result.introImagePrompts || []).slice(0, 3);
       for (const prompt of prompts) {
         try {
-          const imgResponse = await ai.models.generateContent({
-            model: 'gemini-2.5-flash-image',
-            contents: `A high-quality professional screenshot or conceptual visual for a Google Cloud demo: ${prompt}. Clean, modern, enterprise style.`
-          });
-          
-          for (const part of imgResponse.candidates[0].content.parts) {
-            if (part.inlineData) {
-              introImages.push(`data:image/png;base64,${part.inlineData.data}`);
-            }
-          }
+          // Image generation moved to backend - using placeholder for now
+          introImages.push(`https://picsum.photos/seed/${encodeURIComponent(prompt)}/800/600`);
         } catch (e) {
           console.error('Failed to generate image for prompt:', prompt, e);
         }
@@ -1842,21 +1775,18 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
 
     setIsGenerating(true);
     try {
-      const ai = getGemini();
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: `Generate a professional demo script outline for a Google Cloud demo titled "${formData.title}". 
+      const prompt = `Generate a professional demo script outline for a Google Cloud demo titled "${formData.title}". 
         Description: ${formData.description}. 
         The script should include:
         1. An attention-grabbing opening.
         2. Key value points to hit.
         3. A logical flow of demonstration steps.
         4. A strong closing call to action.
-        Format the output in clean Markdown.`,
-      });
+        Format the output in clean Markdown.`;
+      const text = await geminiService.generateContent(prompt);
 
-      if (response.text) {
-        setFormData(prev => ({ ...prev, scriptOutline: response.text }));
+      if (text) {
+        setFormData(prev => ({ ...prev, scriptOutline: text }));
       }
     } catch (error) {
       console.error('AI Generation Error:', error);

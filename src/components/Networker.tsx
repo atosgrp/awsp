@@ -223,7 +223,7 @@ export default function Networker({ user }: NetworkerProps) {
         if (leadToSave.heatRating >= 4) {
           try {
             // In a real app, this would be a real Google Chat webhook URL
-            const webhookUrl = process.env.VITE_CHAT_WEBHOOK_URL;
+            const webhookUrl = import.meta.env.VITE_CHAT_WEBHOOK_URL;
             if (webhookUrl) {
               await fetch(webhookUrl, {
                 method: 'POST',
