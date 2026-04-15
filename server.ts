@@ -1,3 +1,7 @@
+import { enableFirebaseTelemetry } from '@genkit-ai/firebase';
+
+enableFirebaseTelemetry();
+
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
