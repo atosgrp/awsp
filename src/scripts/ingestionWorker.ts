@@ -26,7 +26,7 @@ const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
-    model: 'gemini-embedding-2-preview',
+    model: 'text-embedding-004',
     contents: [{ role: 'user', parts: [{ text }] }]
   });
   return response.embeddings[0].values;
@@ -42,7 +42,7 @@ async function runIngestion() {
 
     // 2. Fetch live updates using Gemini Search
     const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
+      model: 'gemini-1.5-flash',
       contents: [{
         role: 'user',
         parts: [{
