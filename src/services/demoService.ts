@@ -189,7 +189,8 @@ export const demoService = {
         authDoc = authSnap.docs[0];
       }
     } catch (e) {
-      console.warn('Whitelist Status: [Error] - Could not fetch auth doc');
+      console.warn('Whitelist Status: [Error] - Could not fetch auth doc:', e);
+      handleFirestoreError(e, OperationType.LIST, 'Authorized_Users');
     }
 
     if (!authDoc && !isBootstrapAdmin) {
@@ -200,22 +201,32 @@ export const demoService = {
 
     // Now check/create the user document
     const userDocRef = doc(db, 'users', firebaseUser.uid);
-    let userDoc = await getDoc(userDocRef);
+    let userDoc;
+    try {
+      userDoc = await getDoc(userDocRef);
+    } catch (e) {
+      handleFirestoreError(e, OperationType.GET, `users/${firebaseUser.uid}`);
+      throw e; // Should not reach here as handleFirestoreError throws
+    }
     
     if (!userDoc.exists()) {
       console.log('Whitelist Status: [Found] - Creating new user document.');
       const data = authDoc ? (authDoc.data() as any) : null;
       
-      await setDoc(userDocRef, {
-        email: email,
-        role: data?.role || (isBootstrapAdmin ? 'admin' : 'user'),
-        uid: firebaseUser.uid,
-        displayName: firebaseUser.displayName || '',
-        photoURL: firebaseUser.photoURL || '',
-        createdAt: Date.now(),
-        lastActive: Date.now()
-      });
-      userDoc = await getDoc(userDocRef);
+      try {
+        await setDoc(userDocRef, {
+          email: email,
+          role: data?.role || (isBootstrapAdmin ? 'admin' : 'user'),
+          uid: firebaseUser.uid,
+          displayName: firebaseUser.displayName || '',
+          photoURL: firebaseUser.photoURL || '',
+          createdAt: Date.now(),
+          lastActive: Date.now()
+        });
+        userDoc = await getDoc(userDocRef);
+      } catch (e) {
+        handleFirestoreError(e, OperationType.WRITE, `users/${firebaseUser.uid}`);
+      }
     } else {
       console.log('Whitelist Status: [Found] - User document exists.');
       // Update last active
