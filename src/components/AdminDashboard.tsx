@@ -12,6 +12,8 @@ import { GoogleGenAI, Type as GeminiType } from "@google/genai";
 import Markdown from 'react-markdown';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import * as mammoth from 'mammoth';
+import { pendingUsers } from './userSeed';
+import { db, writeBatch, doc } from '../lib/firebase';
 
 const resizeImage = (file: File, maxWidth = 1024, maxHeight = 1024): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -246,6 +248,26 @@ export default function AdminDashboard({ user }: { user: User }) {
     }
   };
 
+  const runImport = async () => {
+    try {
+      const batch = writeBatch(db);
+      pendingUsers.forEach((u) => {
+        const userRef = doc(db, 'users', u.email.toLowerCase());
+        batch.set(userRef, {
+          ...u,
+          email: u.email.toLowerCase(),
+          status: 'invited',
+          createdAt: new Date().toISOString()
+        }, { merge: true });
+      });
+      await batch.commit();
+      alert('Success!');
+    } catch (error) {
+      console.error('Import failed:', error);
+      alert('Import failed. Check console.');
+    }
+  };
+
   const handleDeleteLead = async () => {
     if (!leadToDelete) return;
     try {
@@ -446,6 +468,12 @@ export default function AdminDashboard({ user }: { user: User }) {
           <div>
             <h1 className="text-3xl md:text-4xl font-medium tracking-tight text-[#202124]">Admin Dashboard</h1>
             <p className="text-[#5F6368] mt-2">Manage Atos Go Next content and metrics</p>
+            <button 
+              onClick={runImport}
+              className="mt-4 bg-red-600 text-white px-6 py-2 rounded-full font-bold hover:bg-red-700 transition-all shadow-lg flex items-center gap-2"
+            >
+              🚨 RUN ONE-TIME USER IMPORT 🚨
+            </button>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
             <div className="bg-white border border-[#DADCE0] rounded-full p-1 flex overflow-x-auto no-scrollbar w-full sm:w-auto">

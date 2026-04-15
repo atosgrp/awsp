@@ -24,7 +24,8 @@ import {
   updateDoc, 
   deleteDoc, 
   addDoc, 
-  serverTimestamp 
+  serverTimestamp,
+  writeBatch 
 } from 'firebase/firestore';
 import { 
   getStorage, 
@@ -130,6 +131,7 @@ export {
   deleteDoc, 
   addDoc, 
   serverTimestamp,
+  writeBatch,
   ref,
   uploadBytes,
   getDownloadURL,
