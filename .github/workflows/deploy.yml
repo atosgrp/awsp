@@ -13,6 +13,9 @@ jobs:
       - name: Install & Build
         run: |
           npm install
+          # Create an environment file for Vite to use during the build
+          echo "VITE_GEMINI_API_KEY=${{ secrets.VITE_GEMINI_API_KEY }}" > .env
+          echo "VITE_GOOGLE_MAPS_API_KEY=${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}" >> .env
           npm run build
 
       - name: Authenticate to Google Cloud
