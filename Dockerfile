@@ -1,38 +1,49 @@
-# Build Stage
+# --- Stage 1: Build Stage ---
+# We use a full node image to install dev dependencies and compile the code
 FROM node:20-slim AS build
 
 WORKDIR /app
 
-# Copy package files
+# Copy dependency manifests
 COPY package*.json ./
 
-# Install all dependencies (including devDependencies for the build)
+# Install ALL dependencies (including esbuild and vite)
 RUN npm install
 
-# Copy the rest of the application
+# Copy the rest of the source code
 COPY . .
 
-# Build the frontend
+# Run your build script: "vite build && esbuild server.ts ..."
+# This creates the /dist folder containing both the frontend and server.js
 RUN npm run build
 
-# Production Stage
+# --- Stage 2: Production Stage ---
+# We use a fresh, tiny image for the final deployment
 FROM node:20-slim
 
 WORKDIR /app
 
-# 1. Copy the package files to install production dependencies
+# 1. Set environment to production
+ENV NODE_ENV=production
+
+# 2. Copy only the production package files
 COPY package*.json ./
 
-# 2. Install only production dependencies (this keeps the image small)
+# 3. Install ONLY production dependencies 
+# This skips devTools and keeps the image lightweight
 RUN npm install --omit=dev
 
-# 3. COPY THE DIST FOLDER (This contains your bundled server.js and the website)
+# 4. Copy the compiled /dist folder from the build stage
+# This includes your bundled server.js and the frontend assets
 COPY --from=build /app/dist ./dist
 
-# 4. IMPORTANT: If server.ts needs your config file, copy it here too
-# If your build script didn't bundle it, the server will need it at runtime
-COPY --from=build /app/firebase-applet-config.json ./dist/ 
+# 5. Copy the config file specifically (required by your server.ts)
+# Ensure this filename matches exactly what is in your folder
+COPY --from=build /app/firebase-applet-config.json ./
 
-# 5. The Start Command
-# This will run "npm start" which calls "node dist/server.js"
+# 6. Cloud Run listens on port 8080 by default
+EXPOSE 8080
+
+# 7. Start the server using the script defined in package.json
+# Which should be "node dist/server.js"
 CMD ["npm", "start"]
