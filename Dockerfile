@@ -1,49 +1,48 @@
-# --- Stage 1: Build Stage ---
-# We use a full node image to install dev dependencies and compile the code
+# --- Stage 1: The Build Room ---
 FROM node:20-slim AS build
 
+# Set the working directory
 WORKDIR /app
 
-# Copy dependency manifests
+# Copy package files first to leverage Docker's cache
 COPY package*.json ./
 
-# Install ALL dependencies (including esbuild and vite)
+# Install all dependencies (including devDependencies like vite and esbuild)
 RUN npm install
 
-# Copy the rest of the source code
+# Copy the rest of your source code
 COPY . .
 
-# Run your build script: "vite build && esbuild server.ts ..."
-# This creates the /dist folder containing both the frontend and server.js
+# Build the frontend (Vite) and the backend (esbuild)
+# This creates the /dist folder containing server.js and the website files
 RUN npm run build
 
-# --- Stage 2: Production Stage ---
-# We use a fresh, tiny image for the final deployment
+# --- Stage 2: The Production Runner ---
 FROM node:20-slim
 
 WORKDIR /app
 
-# 1. Set environment to production
+# 1. Force the app into production mode
+# This tells Vite to stay quiet and Express to be fast
 ENV NODE_ENV=production
 
-# 2. Copy only the production package files
+# 2. Copy only the package files for the final install
 COPY package*.json ./
 
-# 3. Install ONLY production dependencies 
-# This skips devTools and keeps the image lightweight
+# 3. Install ONLY production dependencies
+# This keeps the image small by ignoring dev tools
 RUN npm install --omit=dev
 
-# 4. Copy the compiled /dist folder from the build stage
-# This includes your bundled server.js and the frontend assets
+# 4. Copy the entire compiled /dist folder from the build stage
 COPY --from=build /app/dist ./dist
 
-# 5. Copy the config file specifically (required by your server.ts)
-# Ensure this filename matches exactly what is in your folder
-COPY --from=build /app/firebase-applet-config.json ./
+# 5. Move the config file into the /dist folder
+# Since server.js lives in /dist, it will look for its neighbor here
+COPY --from=build /app/firebase-applet-config.json ./dist/
 
-# 6. Cloud Run listens on port 8080 by default
+# 6. Expose the port Cloud Run expects
 EXPOSE 8080
 
-# 7. Start the server using the script defined in package.json
-# Which should be "node dist/server.js"
+# 7. Start the engine
+# This triggers: node dist/server.js
 CMD ["npm", "start"]
