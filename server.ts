@@ -10,16 +10,12 @@ import dotenv from 'dotenv';
 import admin from 'firebase-admin';
 import firebaseConfig from './firebase-applet-config.json' with { type: 'json' };
 import { genkit, z } from 'genkit';
-import { googleAI } from '@genkit-ai/googleai';
+import { googleAI, gemini15Flash } from '@genkit-ai/googleai';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// This finds the config file exactly where the server.js is sitting
-const configPath = path.join(__dirname, 'firebase-applet-config.json');
-const firebaseConfig = JSON.parse(readFileSync(configPath, 'utf-8'));
-
 // 2. Initialize Genkit
 const apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
 console.log('Genkit Initialization:', {
@@ -43,7 +39,7 @@ const atosGoNextFlow = ai.defineFlow(
   async (prompt) => {
     try {
       const llmResponse = await ai.generate({
-        model: 'googleai/gemini-1.5-flash-latest', // Using string ID for maximum compatibility
+        model: 'googleai/gemini-2.5-flash',
         prompt: prompt,
         config: {
           temperature: 0.7,
@@ -89,9 +85,9 @@ async function startServer() {
   try {
     // USE THIS PATH LOGIC: It's the most robust for Docker
     const configPath = path.join(__dirname, 'firebase-applet-config.json');
-    const firebaseConfig = JSON.parse(readFileSync(configPath, 'utf-8'));
+    const config = JSON.parse(readFileSync(configPath, 'utf-8'));
     
-    // ... initialize Firebase with firebaseConfig ...
+    // ... initialize Firebase with config if needed ...
   } catch (err) {
     console.error("FATAL: Could not load config file!", err);
     // If this fails, we still want to try to start the server 
