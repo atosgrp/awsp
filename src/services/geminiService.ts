@@ -2,11 +2,18 @@ import { KnowledgeDoc, Lead, Demo, LiveBriefing } from '../types';
 import { getIdToken } from '../lib/firebase';
 
 async function callGemini(prompt: string): Promise<string> {
+  const token = await getIdToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
   const response = await fetch('/api/gemini', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
+    headers,
     body: JSON.stringify({ prompt }),
   });
 

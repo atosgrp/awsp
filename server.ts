@@ -1,8 +1,3 @@
-import { enableFirebaseTelemetry } from '@genkit-ai/firebase';
-
-// 1. Initialize Telemetry at the absolute top
-enableFirebaseTelemetry();
-
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
@@ -24,7 +19,7 @@ const __dirname = path.dirname(__filename);
 // 2. Initialize Genkit
 const ai = genkit({
   plugins: [
-    googleAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY }),
+    googleAI({ apiKey: process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY }),
   ],
 });
 
@@ -39,6 +34,9 @@ const atosGoNextFlow = ai.defineFlow(
     const llmResponse = await ai.generate({
       model: gemini15Flash,
       prompt: prompt,
+      config: {
+        temperature: 0.7,
+      }
     });
     return llmResponse.text;
   }
@@ -128,7 +126,12 @@ async function startServer() {
   });
 
   // Internal Worker Routes
-  const triggerWorker = async (script: string, res: any) => {
+  const triggerWorker = async (req: any, res: any, script: string) => {
+    const authHeader = req.headers['x-worker-secret'];
+    if (authHeader !== 'atos-intel-worker-2026') {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+
     try {
       const { spawn } = await import('child_process');
       spawn('npx', ['tsx', `src/scripts/${script}`], {
@@ -142,8 +145,8 @@ async function startServer() {
     }
   };
 
-  app.post('/api/internal/ingest', (req, res) => triggerWorker('ingestionWorker.ts', res));
-  app.post('/api/internal/sync-docs', (req, res) => triggerWorker('syncDocsWorker.ts', res));
+  app.post('/api/internal/ingest', (req, res) => triggerWorker(req, res, 'ingestionWorker.ts'));
+  app.post('/api/internal/sync-docs', (req, res) => triggerWorker(req, res, 'syncDocsWorker.ts'));
 
   // --- STATIC FILES & SPA FALLBACK (LAST) ---
   
