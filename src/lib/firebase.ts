@@ -4,9 +4,6 @@ import { getFirestore, doc, getDoc, setDoc, collection, query, where, getDocs, o
 import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Revert authDomain to original Firebase domain for internal handlers
-firebaseConfig.authDomain = "supple-century-492713-e9.firebaseapp.com";
-
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
