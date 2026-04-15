@@ -7,17 +7,18 @@ let ai: any = null;
 
 export function getGemini(): GoogleGenAI {
   if (!ai) {
-    // 1. Vite requires 'import.meta.env' to talk to the browser
-    // 2. The variable MUST start with 'VITE_' to be visible
-    const key = import.meta.env.VITE_GEMINI_API_KEY;
+    // In AI Studio, the key is provided via process.env.GEMINI_API_KEY
+    // We also check VITE_GEMINI_API_KEY for compatibility with the user's production build
+    const key = process.env.GEMINI_API_KEY || import.meta.env.VITE_GEMINI_API_KEY;
     
-    if (!key) {
-      console.error("Critical: VITE_GEMINI_API_KEY is missing from the environment.");
-      throw new Error('VITE_GEMINI_API_KEY environment variable is required');
+    if (!key || key === 'undefined') {
+      console.error("Critical: Gemini API Key is missing from the environment.");
+      throw new Error('Gemini API Key environment variable is required');
     }
     
     // Initialize the modern GoogleGenAI SDK
-    ai = new GoogleGenAI(key);
+    // CRITICAL: Must pass an object with { apiKey: key }
+    ai = new GoogleGenAI({ apiKey: key });
   }
   return ai;
 }
@@ -101,7 +102,7 @@ export const geminiService = {
       const padding = "Atos Knowledge Base. ".repeat(500);
 
       const cache = await ai.caches.create({
-        model: 'gemini-3.1-pro-preview',
+        model: 'gemini-3-flash-preview',
         config: {
           contents: [
             {
@@ -761,5 +762,36 @@ ${liveUpdatesText}`
     });
 
     return response.text?.trim() || "Unspecified noise pattern.";
+  },
+
+  async generateLinkedInPost(update: LiveBriefing): Promise<string> {
+    const ai = getGemini();
+    const prompt = `
+      ACT AS: A Thought Leader at Atos specializing in Google Cloud technologies.
+      
+      OBJECTIVE: Create a professional, engaging LinkedIn post based on the following news item.
+      
+      NEWS ITEM:
+      Title: ${update.title}
+      Summary: ${update.summary}
+      Atos Strategic Value: ${update.atos_strategic_value}
+      
+      INSTRUCTIONS:
+      1. Provide a contextual overview of the news item.
+      2. Provide insight based on Atos messaging and strategic value.
+      3. Use a professional yet conversational tone suitable for LinkedIn.
+      4. Include 2-3 relevant hashtags (e.g., #Atos, #GoogleCloud, #GoogleNext).
+      5. Keep the post concise and impactful.
+      6. Do NOT use generic buzzwords like "excited" or "thrilled".
+      
+      Return ONLY the post content.
+    `;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-flash-preview',
+      contents: [{ role: 'user', parts: [{ text: prompt }] }]
+    });
+
+    return response.text?.trim() || 'Failed to generate LinkedIn post.';
   }
 };

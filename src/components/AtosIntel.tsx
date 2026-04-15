@@ -2,14 +2,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   Sparkles, Send, Headphones, FileText, Loader2, Play, Square, 
   Volume2, Globe, ExternalLink, Copy, Check, Trash2, Archive, 
-  ShieldCheck, RefreshCw, ChevronDown, Clock, AlertCircle, Undo2
+  ShieldCheck, RefreshCw, ChevronDown, Clock, AlertCircle, Undo2,
+  Linkedin, X
 } from 'lucide-react';
 import { User, KnowledgeDoc, LiveBriefing } from '../types';
 import { knowledgeService } from '../services/knowledgeService';
 import { geminiService } from '../services/geminiService';
 import { intelService } from '../services/intelService';
 import Markdown from 'react-markdown';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'react-hot-toast';
 
 function cosineSimilarity(vecA: number[], vecB: number[]) {
@@ -56,6 +57,8 @@ export default function AtosIntel({ user }: AtosIntelProps) {
   const [deletedItem, setDeletedItem] = useState<{ item: LiveBriefing, index: number } | null>(null);
   const [showUndo, setShowUndo] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [generatingLinkedInId, setGeneratingLinkedInId] = useState<string | null>(null);
+  const [linkedInPost, setLinkedInPost] = useState<{ id: string, text: string } | null>(null);
   
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -483,6 +486,19 @@ export default function AtosIntel({ user }: AtosIntelProps) {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const handleGenerateLinkedIn = async (update: LiveBriefing) => {
+    setGeneratingLinkedInId(update.id);
+    try {
+      const post = await geminiService.generateLinkedInPost(update);
+      setLinkedInPost({ id: update.id, text: post });
+    } catch (error) {
+      console.error('Failed to generate LinkedIn post', error);
+      toast.error('Failed to generate LinkedIn post');
+    } finally {
+      setGeneratingLinkedInId(null);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-[calc(100vh-64px)] flex items-center justify-center">
@@ -494,6 +510,59 @@ export default function AtosIntel({ user }: AtosIntelProps) {
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-8 min-h-[calc(100vh-64px)] flex flex-col gap-8">
       
+      {/* LinkedIn Post Modal */}
+      <AnimatePresence>
+        {linkedInPost && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+            <motion.div 
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-[#DADCE0]"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2 text-[#0077B5]">
+                  <Linkedin size={24} />
+                  <h3 className="text-xl font-bold">LinkedIn Post Draft</h3>
+                </div>
+                <button 
+                  onClick={() => setLinkedInPost(null)}
+                  className="p-2 hover:bg-[#F1F3F4] rounded-full transition-colors"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              
+              <div className="bg-[#F8F9FA] rounded-2xl p-6 border border-[#DADCE0] mb-6 max-h-[400px] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-[#202124]">
+                {linkedInPost.text}
+              </div>
+              
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => {
+                    copyToClipboard(linkedInPost.text, 'linkedin-copy');
+                    toast.success('Post copied to clipboard!');
+                  }}
+                  className="flex-1 bg-[#0066A1] text-white py-3 rounded-xl font-bold hover:bg-[#00558A] transition-all flex items-center justify-center gap-2"
+                >
+                  <Copy size={18} />
+                  Copy to Clipboard
+                </button>
+                <button
+                  onClick={() => setLinkedInPost(null)}
+                  className="px-6 py-3 bg-[#F1F3F4] text-[#5F6368] rounded-xl font-bold hover:bg-[#E8EAED] transition-all"
+                >
+                  Close
+                </button>
+              </div>
+              <p className="text-[10px] text-[#5F6368] mt-4 text-center italic">
+                Note: This is an AI-generated draft. Review and edit before posting.
+              </p>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Universal Search Bar */}
       <div className="bg-white rounded-3xl p-4 border border-[#DADCE0] shadow-sm">
         <form onSubmit={handleAsk} className="relative">
@@ -618,7 +687,22 @@ export default function AtosIntel({ user }: AtosIntelProps) {
                                     <Clock size={10} /> {formatPulseTime(update.sort_key)}
                                   </span>
                                 </div>
-                                <h4 className="font-bold text-[#202124] text-base leading-tight mb-1">{update.title}</h4>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                  <h4 className="font-bold text-[#202124] text-base leading-tight">{update.title}</h4>
+                                  <button
+                                    onClick={() => handleGenerateLinkedIn(update)}
+                                    disabled={generatingLinkedInId === update.id}
+                                    className="flex-shrink-0 p-1.5 text-[#0077B5] hover:bg-[#0077B5]/10 rounded-md transition-all flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider"
+                                    title="Generate LinkedIn Post"
+                                  >
+                                    {generatingLinkedInId === update.id ? (
+                                      <Loader2 size={14} className="animate-spin" />
+                                    ) : (
+                                      <Linkedin size={14} />
+                                    )}
+                                    Post
+                                  </button>
+                                </div>
                                 <p className="text-sm text-[#5F6368] leading-relaxed">{update.summary}</p>
                               </div>
 

@@ -40,7 +40,7 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
   const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [rank, setRank] = useState(0);
 
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: apiKey

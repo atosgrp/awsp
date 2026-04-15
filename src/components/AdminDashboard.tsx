@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw } from 'lucide-react';
 import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
-import { geminiService } from '../services/geminiService';
+import { geminiService, getGemini } from '../services/geminiService';
 import { leadService } from '../services/leadService';
 import { photoService } from '../services/photoService';
 import { knowledgeService } from '../services/knowledgeService';
@@ -1414,7 +1414,7 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
       setStatus('Analyzing video content with Gemini AI...');
       setProgress(40);
 
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
+      const ai = getGemini();
       
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
@@ -1814,7 +1814,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
 
     setIsGenerating(true);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || '' });
+      const ai = getGemini();
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
         contents: `Generate a professional demo script outline for a Google Cloud demo titled "${formData.title}". 

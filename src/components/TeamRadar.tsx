@@ -44,7 +44,7 @@ export default function TeamRadar({ user }: TeamRadarProps) {
 
   // We need to use import.meta.env.VITE_GOOGLE_MAPS_API_KEY
   // If it's not provided, we can't load the map.
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  const apiKey = process.env.GOOGLE_MAPS_API_KEY || import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
 
   const { isLoaded, loadError } = useJsApiLoader({
     id: 'google-map-script',
