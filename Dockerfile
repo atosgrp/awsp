@@ -20,18 +20,19 @@ FROM node:20-slim
 
 WORKDIR /app
 
-# Copy the built files from the build stage
-COPY --from=build /app/dist ./dist
+# 1. Copy the package files to install production dependencies
+COPY package*.json ./
 
-# Copy the server file and package.json
-COPY --from=build /app/server.cjs ./
-COPY --from=build /app/package*.json ./
-
-# Install only production dependencies
+# 2. Install only production dependencies (this keeps the image small)
 RUN npm install --omit=dev
 
-# Cloud Run defaults to port 8080
-EXPOSE 8080
+# 3. COPY THE DIST FOLDER (This contains your bundled server.js and the website)
+COPY --from=build /app/dist ./dist
 
-# Start the application
+# 4. IMPORTANT: If server.ts needs your config file, copy it here too
+# If your build script didn't bundle it, the server will need it at runtime
+COPY --from=build /app/firebase-applet-config.json ./dist/ 
+
+# 5. The Start Command
+# This will run "npm start" which calls "node dist/server.js"
 CMD ["npm", "start"]
