@@ -26,6 +26,7 @@ jobs:
           service: atos-go-next
           region: us-west1
           source: .
+          flags: '--clear-base-image --allow-unauthenticated'
 
       - name: Deploy to Firebase Hosting (The Gateway)
         uses: FirebaseExtended/action-hosting-deploy@v0
