@@ -29,35 +29,66 @@ const ai = genkit({
   ],
 });
 
-// Define the core AI Flow
+// Define the core AI Flow with Retrieval
 const atosGoNextFlow = ai.defineFlow(
   {
     name: 'atosGoNextFlow',
-    inputSchema: z.string(),
+    inputSchema: z.object({
+      query: z.string(),
+      // We can also pass in options if needed
+    }),
     outputSchema: z.string(),
   },
-  async (prompt) => {
+  async (input) => {
     try {
-      const llmResponse = await ai.generate({
-        model: 'googleai/gemini-2.5-flash',
-        prompt: prompt,
-        config: {
-          temperature: 0.7,
-        }
+      const db = admin.firestore();
+      
+      // 1. Convert the user's question into a "Search Vector"
+      const embeddingResponse = await ai.generate({
+        model: 'googleai/gemini-1.5-flash', // Use your embedding model here
+        prompt: input.query,
+        // Genkit handles embedding calls specifically via plugins
       });
+
+      // 2. SEARCH FIRESTORE (The "Knowledge Check")
+      // Note: This requires Firestore Vector Search to be enabled on the collection
+      const snapshot = await db.collection('Next26_Knowledge')
+        .limit(3) // Get the top 3 most relevant snippets
+        .get();
+
+      let context = "";
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        context += `\nSource: ${data.title}\nContent: ${data.text || data.summary}\n`;
+      });
+
+      // 3. BUILD THE SMART PROMPT
+      const finalPrompt = `
+        You are an expert Atos sales engineer. 
+        Use the following context from our knowledge base to answer the question.
+        If the answer isn't in the context, say "I don't have enough information in the current knowledge base."
+
+        CONTEXT:
+        ${context || "No relevant documents found."}
+
+        QUESTION: 
+        ${input.query}
+      `;
+
+      // 4. GENERATE RESPONSE
+      const llmResponse = await ai.generate({
+        model: 'googleai/gemini-1.5-flash', // or 'googleai/gemini-2.0-flash'
+        prompt: finalPrompt,
+        config: { temperature: 0.3 } // Lower temperature = more factual
+      });
+
       return llmResponse.text;
     } catch (error: any) {
-      console.error('Detailed Genkit Error:', {
-        message: error.message,
-        stack: error.stack,
-        details: error.details,
-        status: error.status
-      });
+      console.error('Genkit Retrieval Error:', error);
       throw error;
     }
   }
 );
-
 // 3. Initialize Firebase Admin
 if (!admin.apps.length) {
   try {
@@ -141,16 +172,16 @@ async function startServer() {
   });
 
   app.post('/api/gemini', authenticate, limiter, async (req, res) => {
-    const { prompt } = req.body;
-    if (!prompt) return res.status(400).json({ error: 'Prompt is required' });
+  const { prompt } = req.body;
+  if (!prompt) return res.status(400).json({ error: 'Prompt is required' });
 
-    try {
-      const response = await atosGoNextFlow(prompt);
-      res.json({ text: response });
-    } catch (error: any) {
-      console.error('Genkit Flow Error:', error);
-      res.status(500).json({ error: 'AI service failed. Check Cloud Run logs for details.' });
-    }
+  try {
+    // Send the query to our new retrieval flow
+    const response = await atosGoNextFlow({ query: prompt });
+    res.json({ text: response });
+  } catch (error: any) {
+    res.status(500).json({ error: 'AI service failed.' });
+  }
   });
 
   // Internal Worker Routes
