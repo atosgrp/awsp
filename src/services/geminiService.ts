@@ -2,15 +2,22 @@ import { GoogleGenAI, Type, Modality } from '@google/genai';
 import { KnowledgeDoc, Lead, Demo, LiveBriefing } from '../types';
 import { getIdToken } from '../lib/firebase';
 
-let ai: GoogleGenAI | null = null;
+// Ensure 'ai' is declared outside the function if it isn't already
+let ai: any = null; 
 
 export function getGemini(): GoogleGenAI {
   if (!ai) {
-    const key = process.env.GEMINI_API_KEY;
+    // 1. Vite requires 'import.meta.env' to talk to the browser
+    // 2. The variable MUST start with 'VITE_' to be visible
+    const key = import.meta.env.VITE_GEMINI_API_KEY;
+    
     if (!key) {
-      throw new Error('GEMINI_API_KEY environment variable is required');
+      console.error("Critical: VITE_GEMINI_API_KEY is missing from the environment.");
+      throw new Error('VITE_GEMINI_API_KEY environment variable is required');
     }
-    ai = new GoogleGenAI({ apiKey: key });
+    
+    // Initialize the modern GoogleGenAI SDK
+    ai = new GoogleGenAI(key);
   }
   return ai;
 }
