@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
@@ -83,7 +84,19 @@ if (!admin.apps.length) {
 
 async function startServer() {
   const app = express();
-  const PORT = process.env.PORT || 8080; // Cloud Run default is 8080
+  const PORT = process.env.PORT || 8080;
+
+  try {
+    // USE THIS PATH LOGIC: It's the most robust for Docker
+    const configPath = path.join(__dirname, 'firebase-applet-config.json');
+    const firebaseConfig = JSON.parse(readFileSync(configPath, 'utf-8'));
+    
+    // ... initialize Firebase with firebaseConfig ...
+  } catch (err) {
+    console.error("FATAL: Could not load config file!", err);
+    // If this fails, we still want to try to start the server 
+    // so Cloud Run doesn't enter a crash loop immediately.
+  }
 
   app.set('trust proxy', 1);
 
@@ -183,12 +196,13 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
-
+// THE BINDING (Keep this at the very bottom of the function)
   app.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`🚀 Atos Go Next Engine running on port ${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Critical Server Failure:', err);
+// 2. CRITICAL: Make sure you are calling the function!
+startServer().catch(err => {
+  console.error("Server failed to start:", err);
 });
