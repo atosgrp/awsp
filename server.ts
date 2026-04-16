@@ -26,6 +26,12 @@ if (process.env.NODE_ENV !== 'production') {
 
 // GOOGLE_GENAI_API_KEY is the primary key; GEMINI_API_KEY is accepted as a fallback.
 const apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
+// Track which env var supplied the key so the health endpoint can report it.
+const geminiKeySource = process.env.GOOGLE_GENAI_API_KEY
+    ? 'GOOGLE_GENAI_API_KEY'
+    : process.env.GEMINI_API_KEY
+        ? 'GEMINI_API_KEY'
+        : null;
 
 // Validate that the API key exists before attempting to initialize Genkit.
 // Without this check, googleAI({ apiKey: undefined }) causes the cryptic
@@ -127,7 +133,17 @@ async function startServer() {
     });
 
     app.get('/api/health', (req, res) => {
-        res.json({ status: 'ok', engine: 'Genkit/Atos-Go-Next', time: new Date().toISOString() });
+        const health: Record<string, unknown> = {
+            status: 'ok',
+            engine: 'Genkit/Atos-Go-Next',
+            time: new Date().toISOString(),
+            geminiKeyConfigured: !!apiKey,
+        };
+        // In non-production environments also reveal which env var supplied the key.
+        if (process.env.NODE_ENV !== 'production') {
+            health.geminiKeySource = geminiKeySource ?? 'none';
+        }
+        res.json(health);
     });
 
     // Modular Authentication Middleware
