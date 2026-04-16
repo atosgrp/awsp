@@ -35,37 +35,44 @@ import {
   deleteObject 
 } from 'firebase/storage';
 
-// --- THE CONFIG FIX ---
-// VITE_FIREBASE_API_KEY overrides the fallback value below so the key can be
-// rotated without a code change.  The fallback keeps existing deployments working.
+// --- Firebase Config ---
+// VITE_FIREBASE_API_KEY and VITE_FIREBASE_DATABASE_ID can be set in .env to
+// rotate values without a code change. Both fall back to hardcoded values so
+// that existing deployments keep working, but setting the env vars is strongly
+// recommended so secrets can be rotated without touching source code.
+const firestoreDatabaseId =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
+  "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5";
+
+if (!import.meta.env.VITE_FIREBASE_DATABASE_ID) {
+  console.warn(
+    '⚠️ VITE_FIREBASE_DATABASE_ID is not set. ' +
+    'Using the hardcoded fallback — add the variable to .env to allow rotation without code changes.'
+  );
+}
+
+// VITE_FIREBASE_AUTH_DOMAIN selects the OAuth redirect origin.
+// Set it to "supple-century-492713-e9.web.app" for production deployments
+// and leave it unset (or set to the .firebaseapp.com domain) for local dev.
+const authDomain =
+  import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+  "supple-century-492713-e9.firebaseapp.com";
+
 const firebaseConfig = {
-  "apiKey": import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
-  "authDomain": "supple-century-492713-e9.firebaseapp.com",
-  "projectId": "supple-century-492713-e9",
-  "storageBucket": "supple-century-492713-e9.firebasestorage.app",
-  "messagingSenderId": "197283755059",
-  "appId": "1:197283755059:web:61848b6cfe0d6406c71f46",
-  "measurementId": "G-RY1TSTR48E",
-  "firestoreDatabaseId": "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5" // Your Intel DB
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
+  authDomain,
+  projectId: "supple-century-492713-e9",
+  storageBucket: "supple-century-492713-e9.firebasestorage.app",
+  messagingSenderId: "197283755059",
+  appId: "1:197283755059:web:61848b6cfe0d6406c71f46",
+  measurementId: "G-RY1TSTR48E",
 };
 
-// Smart Auth Domain selection based on the environment
-const isLocal = window.location.hostname === 'localhost' || 
-                 window.location.hostname.includes('cloudworkstations.dev') ||
-                 window.location.hostname.includes('webcontainer.io');
-
-const finalConfig = {
-  ...firebaseConfig,
-  authDomain: isLocal 
-    ? "supple-century-492713-e9.firebaseapp.com" 
-    : "supple-century-492713-e9.web.app"
-};
-
-const app = initializeApp(finalConfig);
+const app = initializeApp(firebaseConfig);
 
 // Initialize Services
 export const auth = getAuth(app);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); // Correctly targets named DB
+export const db = getFirestore(app, firestoreDatabaseId); // Targets the named Firestore DB
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 

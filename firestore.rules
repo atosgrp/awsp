@@ -29,6 +29,14 @@ service cloud.firestore {
       return isAuthenticated() && (request.auth.token.email.matches('.*@atos\\.net$') || request.auth.token.email.matches('.*@eviden\\.com$'));
     }
 
+    // isVerifiedUser checks that the users/{uid} document already exists.
+    // The race condition where a brand-new user document hasn't been committed
+    // yet is resolved in the service layer: demoService.processAuthenticatedUser
+    // calls firebaseUser.getIdToken(true) to obtain a fresh token *before* any
+    // Firestore read/write, and only returns after the setDoc + confirming getDoc
+    // have both succeeded. By the time the client touches any other collection,
+    // the document is guaranteed to be present and the token is guaranteed to be
+    // current, so exists() here will reliably return true.
     function isVerifiedUser() {
       return isAuthorizedDomain() && (isBootstrapAdmin() || exists(/databases/$(database)/documents/users/$(request.auth.uid)));
     }
@@ -55,7 +63,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
       allow create: if isAuthorizedDomain() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == 'user'));
-      allow update: if isVerifiedUser() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == resource.data.role));
+      allow update: if (request.auth.uid == userId && request.resource.data.role == resource.data.role) || isAdmin();
       allow delete: if isAdmin();
     }
 

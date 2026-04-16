@@ -274,21 +274,43 @@ export default function AtosIntel({ user }: AtosIntelProps) {
     try {
       setChatHistory(prev => [...prev, { role: 'ai', text: 'Fetching Latest News...', isStatus: true }]);
       
-      // 1. Vector Search for relevant briefings
-      const questionEmbedding = await geminiService.embedText(userQuery);
-      const relevantBriefings = liveUpdates
-        .filter(b => b.embedding)
-        .map(b => ({
-          ...b,
-          similarity: cosineSimilarity(questionEmbedding, b.embedding!)
-        }))
-        .sort((a, b) => b.similarity - a.similarity)
-        .slice(0, 3);
+      // 1. Embedding generation
+      console.log('[AtosIntel] Step 1: Generating embedding for query:', userQuery);
+      let questionEmbedding: number[];
+      try {
+        questionEmbedding = await geminiService.embedText(userQuery);
+        console.log('[AtosIntel] Embedding generated, dimensions:', questionEmbedding.length, 'non-zero values:', questionEmbedding.filter(v => v !== 0).length);
+      } catch (embedError: any) {
+        console.error('[AtosIntel] ❌ Embedding generation failed:', embedError?.message || embedError);
+        console.error('[AtosIntel] Embedding error code:', embedError?.code);
+        console.error('[AtosIntel] Embedding error details:', embedError);
+        throw new Error(`[Embedding Error] ${embedError?.message || 'Failed to generate query embedding'}`);
+      }
+
+      // 2. Vector search and similarity calculation
+      console.log('[AtosIntel] Step 2: Running vector search. Available briefings with embeddings:', liveUpdates.filter(b => b.embedding).length, '/ total:', liveUpdates.length);
+      let relevantBriefings: Array<LiveBriefing & { similarity: number }>;
+      try {
+        relevantBriefings = liveUpdates
+          .filter(b => b.embedding)
+          .map(b => ({
+            ...b,
+            similarity: cosineSimilarity(questionEmbedding, b.embedding!)
+          }))
+          .sort((a, b) => b.similarity - a.similarity)
+          .slice(0, 3);
+        console.log('[AtosIntel] Top matches:', relevantBriefings.map(b => ({ title: b.title, similarity: b.similarity?.toFixed(4) })));
+      } catch (searchError: any) {
+        console.error('[AtosIntel] ❌ Vector search failed:', searchError?.message || searchError);
+        console.error('[AtosIntel] Vector search error details:', searchError);
+        throw new Error(`[Search Error] ${searchError?.message || 'Failed to search knowledge base'}`);
+      }
 
       // 2. RAG Context
       const ragContext = relevantBriefings.map(b => 
         `Title: ${b.title}\nSummary: ${b.summary}\nStrategic Value: ${b.atos_strategic_value}`
       ).join('\n\n');
+      console.log('[AtosIntel] RAG context built, length:', ragContext.length, 'chars');
 
       setChatHistory(prev => {
         const newHistory = [...prev];
@@ -296,7 +318,19 @@ export default function AtosIntel({ user }: AtosIntelProps) {
         return newHistory;
       });
 
-      const stream = await geminiService.askAtosIntelStream(userQuery, docs, ragContext);
+      // 3. Gemini API stream call
+      console.log('[AtosIntel] Step 3: Calling Gemini API stream...');
+      let stream: AsyncGenerator<any, void, unknown>;
+      try {
+        stream = await geminiService.askAtosIntelStream(userQuery, docs, ragContext);
+        console.log('[AtosIntel] Gemini stream started successfully');
+      } catch (apiError: any) {
+        console.error('[AtosIntel] ❌ Gemini API call failed:', apiError?.message || apiError);
+        console.error('[AtosIntel] API error code:', apiError?.code);
+        console.error('[AtosIntel] API error status:', apiError?.status);
+        console.error('[AtosIntel] API error details:', apiError);
+        throw new Error(`[API Error] ${apiError?.message || 'Failed to call Gemini API'}`);
+      }
       
       setChatHistory(prev => {
         const newHistory = [...prev];
@@ -311,20 +345,33 @@ export default function AtosIntel({ user }: AtosIntelProps) {
           return newHistory;
         });
       }
-    } catch (error) {
-      console.error(error);
+      console.log('[AtosIntel] ✅ Response completed successfully');
+    } catch (error: any) {
+      console.error('[AtosIntel] ❌ Error in handleAsk:', error?.message || error);
+      console.error('[AtosIntel] Error code:', error?.code);
+      console.error('[AtosIntel] Full error:', error);
+
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       let displayMessage = 'Sorry, I encountered an error while searching the knowledge base.';
-      
-      try {
-        const parsedError = JSON.parse(errorMessage);
-        if (parsedError.error) {
-          displayMessage = `AI Error: ${parsedError.error}`;
-        }
-      } catch (e) {
-        // Not a JSON error
-        if (errorMessage.includes('permission')) {
-          displayMessage = 'Permission denied. Please check your access rights.';
+
+      if (errorMessage.startsWith('[Embedding Error]')) {
+        displayMessage = `Embedding error: ${errorMessage.replace('[Embedding Error] ', '')}`;
+      } else if (errorMessage.startsWith('[Search Error]')) {
+        displayMessage = `Knowledge base search error: ${errorMessage.replace('[Search Error] ', '')}`;
+      } else if (errorMessage.startsWith('[API Error]')) {
+        displayMessage = `AI API error: ${errorMessage.replace('[API Error] ', '')}`;
+      } else {
+        try {
+          const parsedError = JSON.parse(errorMessage);
+          if (parsedError.error) {
+            displayMessage = `AI Error: ${parsedError.error}`;
+          }
+        } catch (e) {
+          if (errorMessage.includes('permission')) {
+            displayMessage = 'Permission denied. Please check your access rights.';
+          } else if (errorMessage !== 'Unknown error') {
+            displayMessage = `Error: ${errorMessage}`;
+          }
         }
       }
 
