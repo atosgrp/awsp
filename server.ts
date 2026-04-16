@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import admin from 'firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/googleai';
 
@@ -67,16 +68,22 @@ const atosGoNextFlow = ai.defineFlow(
     },
     async (userInput) => {
         try {
-            initializeApp();
-            // Force the backend to use your named DB ID from the config
+            // Ensure Admin is initialized first
+            if (admin.apps.length === 0) {
+                admin.initializeApp({
+                    projectId: 'supple-century-492713-e9'
+                });
+            }
+
+            // CORRECT WAY to get a named database in Node.js Admin SDK:
             const dbId = 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
-            const db = admin.firestore(dbId); 
+            const db = getFirestore(dbId); 
             
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
-            // Search the Next26_Knowledge collection
+            // Search the collection
             const snapshot = await db.collection('Next26_Knowledge').limit(3).get();
-
+            
             let contextText = "";
             snapshot.forEach(doc => {
                 const data = doc.data();
@@ -98,7 +105,7 @@ const atosGoNextFlow = ai.defineFlow(
             return llmResponse.text;
         } catch (error: any) {
             console.error('GENKIT CRASH:', error);
-            // This will tell us the EXACT error in the frontend console
+            // This will show you the ACTUAL reason if it fails (like permissions)
             return `Librarian Error: ${error.message}`;
         }
     }
