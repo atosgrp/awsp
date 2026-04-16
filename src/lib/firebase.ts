@@ -38,13 +38,13 @@ import {
 // --- THE CONFIG FIX ---
 // Replace the values below with the ones from your local JSON file.
 const firebaseConfig = {
-  apiKey: "REPLACE_WITH_YOUR_API_KEY", 
+  apiKey: "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc", 
   authDomain: "supple-century-492713-e9.firebaseapp.com",
   projectId: "supple-century-492713-e9",
   storageBucket: "supple-century-492713-e9.firebasestorage.app",
-  messagingSenderId: "REPLACE_WITH_YOUR_SENDER_ID",
-  appId: "REPLACE_WITH_YOUR_APP_ID",
-  measurementId: "REPLACE_WITH_YOUR_MEASUREMENT_ID",
+  "messagingSenderId": "197283755059",
+  "appId": "1:197283755059:web:61848b6cfe0d6406c71f46",
+  "measurementId": "G-RY1TSTR48E"
   firestoreDatabaseId: "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5" // Your Intel DB
 };
 
