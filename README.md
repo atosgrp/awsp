@@ -1,20 +1,9 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+Here is the updated README.md for the Atos-Go-Next platform. This version reflects the 2026 stable architecture, including the Genkit 1.x integration, Modular Firebase Admin SDK, and the Dockerized Cloud Run deployment strategy we just finalized.Atos-Go-Next Strategy EngineAn enterprise-grade Retrieval-Augmented Generation (RAG) platform designed for Atos strategy experts. This engine utilizes Gemini 2.5 Flash and Firestore Vector Search to provide precise summaries and insights from corporate strategy documents.🚀 Key FeaturesIntelligent Librarian: High-speed vector search querying a specific named Firestore database (ai-studio-...) for relevant context.Strategy Insights: Real-time AI generation using the @genkit-ai/google-genai plugin.Secure Authentication: Domain-restricted Google OAuth allowing access only to @atos.net and @eviden.com corporate accounts.Modern Dashboard: A responsive React interface powered by Tailwind CSS v4 and Framer Motion.Multi-Format Ingestion: Support for processing PDF and Word strategy documents directly via the Admin Dashboard.🛠️ Tech StackComponentTechnologyVersionAI FrameworkGenkit^1.31.0LLMGemini 2.5 FlashlatestBackendNode.js / Express20.xFrontendReact / Vite18.3 / 5.4StylingTailwind CSSv4.0.0DatabaseFirestore (Vector)13.x (Modular)⚙️ Setup & Configuration1. Environment VariablesTo run the engine, you must configure the following environment variables in your .env file or Cloud Run settings:GOOGLE_GENAI_API_KEY: Your Gemini Pro API key.FIREBASE_PROJECT_ID: supple-century-492713-e9.FIREBASE_DATABASE_ID: ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5.2. Frontend SecurityThe frontend Firebase configuration is hardcoded in src/lib/firebase.ts. CRITICAL: Ensure that your API key is restricted in the Google Cloud Console to only allow requests from authorized Atos/Eviden domains.🏗️ Development & BuildDue to specific version requirements for charting and icons, always use the legacy peer dependency flag during installation:Bash# Install dependencies
+npm install --legacy-peer-deps
 
-# Run and deploy your AI Studio app
+# Run local development server
+npm run dev
 
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/d0b7bf10-959e-4831-849d-f5e8e98356f5
-
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+# Build for production
+npm run build
+☁️ DeploymentCloud Run (Backend)The engine is containerized using a multi-stage Dockerfile to ensure a lean production image. Deployment is automated via GitHub Actions using the deploy.yml workflow.Firebase Hosting (Frontend)The React dashboard is served via Firebase Hosting, acting as the secure gateway to the Cloud Run API.🔒 Security NoticeNo Hardcoded Secrets: Backend secrets are managed via Google Cloud Secret Manager.Docker Security: The .dockerignore file ensures that local credentials and node_modules are never uploaded to the container registry.Icon Stability: Uses lucide-react@0.470.0 to maintain corporate brand icon support (LinkedIn, etc.) which were removed in later versions.📄 LicenseInternal Atos Strategic Tool. Unauthorized distribution is prohibited.
