@@ -37,17 +37,17 @@ import {
 
 // --- Firebase Config ---
 // VITE_FIREBASE_API_KEY and VITE_FIREBASE_DATABASE_ID can be set in .env to
-// rotate values without a code change. VITE_FIREBASE_API_KEY falls back to a
-// hardcoded value so existing deployments keep working, but
-// VITE_FIREBASE_DATABASE_ID is required and will throw if absent.
+// rotate values without a code change. Both fall back to hardcoded values so
+// that existing deployments keep working, but setting the env vars is strongly
+// recommended so secrets can be rotated without touching source code.
 const firestoreDatabaseId =
   import.meta.env.VITE_FIREBASE_DATABASE_ID ||
   "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5";
 
-if (!firestoreDatabaseId) {
-  throw new Error(
-    '❌ Missing VITE_FIREBASE_DATABASE_ID. ' +
-    'Add it to your .env file (see .env.example).'
+if (!import.meta.env.VITE_FIREBASE_DATABASE_ID) {
+  console.warn(
+    '⚠️ VITE_FIREBASE_DATABASE_ID is not set. ' +
+    'Using the hardcoded fallback — add the variable to .env to allow rotation without code changes.'
   );
 }
 
