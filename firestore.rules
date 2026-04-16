@@ -55,7 +55,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
       allow create: if isAuthorizedDomain() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == 'user'));
-      allow update: if isVerifiedUser() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == resource.data.role));
+      allow update: if (request.auth.uid == userId && request.resource.data.role == resource.data.role) || isAdmin();
       allow delete: if isAdmin();
     }
 
