@@ -32,12 +32,15 @@ export default function Onboarding({ user, onComplete }: OnboardingProps) {
     }
 
     setIsSaving(true);
+    console.log(`[Onboarding] Saving profile for user: ${user.id}`);
     try {
       await demoService.updateUserProfile(user.id, firstName.trim(), lastName.trim());
+      console.log('[Onboarding] ✅ Profile saved successfully');
       onComplete();
     } catch (error) {
-      console.error('Failed to update profile', error);
-      alert('Failed to save profile. Please try again.');
+      console.error('[Onboarding] Profile save failed:', error);
+      const message = error instanceof Error ? error.message : 'Failed to save profile. Please try again.';
+      alert(message);
     } finally {
       setIsSaving(false);
     }

@@ -25,8 +25,9 @@ export default function ProfileSettings({ user, onClose }: ProfileSettingsProps)
       await demoService.updateUserProfile(user.id, firstName.trim(), lastName.trim());
       onClose();
     } catch (error) {
-      console.error('Failed to update profile', error);
-      alert('Failed to save profile. Please try again.');
+      console.error('[ProfileSettings] Profile save failed:', error);
+      const message = error instanceof Error ? error.message : 'Failed to save profile. Please try again.';
+      alert(message);
     } finally {
       setIsSaving(false);
     }
