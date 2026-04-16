@@ -45,21 +45,16 @@ const isLocal = window.location.hostname === 'localhost' ||
 
 const finalConfig = {
   ...firebaseConfig,
-  // Use the default firebaseapp domain for dev/preview, and .web.app for prod
   authDomain: isLocal 
     ? "supple-century-492713-e9.firebaseapp.com" 
     : "supple-century-492713-e9.web.app"
 };
 
-// Initialize Firebase
 const app = initializeApp(finalConfig);
 
-// Initialize Services
 export const auth = getAuth(app);
-
-// DATABASE: Using the specific named ID from your config file
+// CRITICAL: Pointing to your specific named database
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -67,20 +62,14 @@ googleProvider.setCustomParameters({
   prompt: 'select_account'
 });
 
-/**
- * Modern Login Function
- */
 export const loginWithGoogle = async () => {
   try {
     await setPersistence(auth, browserLocalPersistence);
     const result = await signInWithPopup(auth, googleProvider);
-    
-    // Domain Lock for Atos/Eviden
     if (!result.user.email?.endsWith('@atos.net') && !result.user.email?.endsWith('@eviden.com')) {
       await auth.signOut();
       throw new Error("Access restricted to Atos corporate accounts.");
     }
-    
     return result.user;
   } catch (error: any) {
     console.error("Firebase Login Error:", error.message);
@@ -88,7 +77,22 @@ export const loginWithGoogle = async () => {
   }
 };
 
-// ... (Existing exports for handleRedirectResult, getIdToken, etc.)
+// THE PREVIOUSLY MISSING FUNCTION:
+export const handleRedirectResult = async () => {
+  try {
+    const result = await getRedirectResult(auth);
+    return result;
+  } catch (error: any) {
+    console.error('Redirect result error:', error);
+    throw error;
+  }
+};
+
+export const getIdToken = async () => {
+  const user = auth.currentUser;
+  if (!user) return null;
+  return user.getIdToken();
+};
 
 export { 
   signInWithPopup, 
@@ -115,5 +119,4 @@ export {
   deleteObject
 };
 export type { FirebaseUser };
-
 export default app;
