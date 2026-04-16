@@ -98,10 +98,31 @@ export const handleRedirectResult = async () => {
   }
 };
 
+let _cachedToken: string | null = null;
+let _tokenExpiresAt = 0;
+const TOKEN_VALIDITY_BUFFER_MS = 60_000; // Refresh if fewer than 60 seconds remain
+
+// Clear the token cache whenever auth state changes (sign-out or user switch)
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    _cachedToken = null;
+    _tokenExpiresAt = 0;
+  }
+});
+
 export const getIdToken = async () => {
   const user = auth.currentUser;
   if (!user) return null;
-  return user.getIdToken();
+  const now = Date.now();
+  // Reuse the cached token if it has more than TOKEN_VALIDITY_BUFFER_MS of validity remaining
+  if (_cachedToken && _tokenExpiresAt - now > TOKEN_VALIDITY_BUFFER_MS) {
+    return _cachedToken;
+  }
+  const token = await user.getIdToken();
+  // Firebase ID tokens are valid for 1 hour; cache for 55 minutes to stay safe
+  _cachedToken = token;
+  _tokenExpiresAt = now + 55 * 60 * 1000;
+  return token;
 };
 
 // Re-export standard Firestore/Auth functions used by components

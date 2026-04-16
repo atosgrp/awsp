@@ -156,7 +156,7 @@ export const geminiService = {
 
   async generatePodcastScript(docs: KnowledgeDoc[], liveUpdates: any[]): Promise<string> {
     const liveUpdatesText = liveUpdates.length > 0 
-      ? `\n\nLive Google Updates:\n${JSON.stringify(liveUpdates, null, 2)}`
+      ? `\n\nLive Google Updates:\n${JSON.stringify(liveUpdates)}`
       : '';
 
     const prompt = `When I click 'Audio Brief,' do not just summarize the text. Write a spoken-word script. Use SSML to ensure the voice emphasizes the 'Atos So-What' and pauses naturally between news items. Ensure the output is a clean audio-ready stream, free of any visible markdown symbols.
@@ -205,7 +205,7 @@ ${liveUpdatesText}`;
 
   async draftFollowUpEmail(lead: Lead, docs: KnowledgeDoc[], liveUpdates: any[], user?: any): Promise<string> {
     const liveUpdatesText = liveUpdates.length > 0 
-      ? `\n\nLive Google Updates:\n${JSON.stringify(liveUpdates, null, 2)}`
+      ? `\n\nLive Google Updates:\n${JSON.stringify(liveUpdates)}`
       : '';
 
     const signatureName = user?.firstName && user?.lastName 
@@ -335,7 +335,7 @@ ${liveUpdatesText}`;
               Context Injection: Use the NotebookLM Strategic Blueprint (Vertical Matrix, Modernization Toolkit, and Moats) to ensure every line is uniquely "Atos".
 
             Atos Documents:
-            ${JSON.stringify(docContext, null, 2)}`;
+            ${JSON.stringify(docContext)}`;
 
       const text = await callGemini(prompt);
       const updates = JSON.parse(text || '[]');

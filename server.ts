@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { createHash } from 'crypto';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -47,24 +48,31 @@ const ai = genkit({
     plugins: [googleAI({ apiKey })],
 });
 
-// --- 2. Initialize Firebase Admin (Modular 2026 Style) ---
-const initializeFirebase = () => {
-    if (getApps().length > 0) return getApp();
+// --- 2. Initialize Firebase Admin once at startup ---
+const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
+const DB_ID = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
 
-    const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
-    const databaseId = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
-    
-    try {
-        console.log(`🚀 Initializing Firebase for Project: ${projectId}, DB: ${databaseId}`);
-        return initializeApp({ 
-            projectId, 
-            databaseId 
-        });
-    } catch (error) {
-        console.error('❌ Firebase Admin init error:', error);
-        return null;
-    }
-};
+let db: ReturnType<typeof getFirestore>;
+try {
+    console.log(`🚀 Initializing Firebase for Project: ${projectId}, DB: ${DB_ID}`);
+    const adminApp = getApps().length > 0 ? getApp() : initializeApp({ projectId, databaseId: DB_ID });
+    db = getFirestore(adminApp, DB_ID);
+} catch (error) {
+    console.error('❌ Firebase Admin init error:', error);
+    throw error;
+}
+
+// --- In-memory response cache (keyed by prompt hash, 5-minute TTL) ---
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const responseCache = new Map<string, { text: string; expiresAt: number }>();
+
+function getCacheKey(prompt: string): string {
+    return createHash('sha256').update(prompt).digest('hex');
+}
+
+// --- RAG context limits to prevent token bloat ---
+const MAX_CHARS_PER_CHUNK = 1500;
+const MAX_CONTEXT_CHARS = 7500;
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
 const atosGoNextFlow = ai.defineFlow(
@@ -75,10 +83,6 @@ const atosGoNextFlow = ai.defineFlow(
     },
     async (userInput) => {
         try {
-            initializeFirebase(); 
-            const dbId = 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
-            const db = getFirestore(dbId); 
-            
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
             // Vector Search using the index you created
@@ -95,8 +99,12 @@ const atosGoNextFlow = ai.defineFlow(
             let contextText = "";
             snapshot.forEach(doc => {
                 const data = doc.data();
-                contextText += `\nSource: ${data.title}\nContent: ${data.text || data.summary || ''}\n`;
+                const chunk = (data.text || data.summary || '').substring(0, MAX_CHARS_PER_CHUNK);
+                contextText += `\nSource: ${data.title}\nContent: ${chunk}\n`;
             });
+            if (contextText.length > MAX_CONTEXT_CHARS) {
+                contextText = contextText.substring(0, MAX_CONTEXT_CHARS);
+            }
 
             // Using gemini-2.5-flash to avoid 404 errors on older endpoints
             const llmResponse = await ai.generate({
@@ -153,7 +161,6 @@ async function startServer() {
         
         const idToken = authHeader.split('Bearer ')[1];
         try {
-            initializeFirebase(); 
             const decodedToken = await getAuth().verifyIdToken(idToken);
             const email = decodedToken.email || '';  
             if (!email.endsWith('@atos.net') && !email.endsWith('@eviden.com')) {
@@ -169,8 +176,17 @@ async function startServer() {
     app.post('/api/gemini', authenticate, limiter, async (req, res) => {
         const { prompt } = req.body;
         if (!prompt) return res.status(400).json({ error: 'Prompt required' });
+
+        // Return cached response if available and not expired
+        const cacheKey = getCacheKey(prompt);
+        const cached = responseCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+            return res.json({ text: cached.text });
+        }
+
         try {
             const response = await atosGoNextFlow(prompt);
+            responseCache.set(cacheKey, { text: response, expiresAt: Date.now() + CACHE_TTL_MS });
             res.json({ text: response });
         } catch (error: any) {
             res.status(500).json({ error: error.message || 'AI service failed' });
