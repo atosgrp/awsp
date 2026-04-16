@@ -91,6 +91,21 @@ export const loginWithGoogle = async () => {
     }
     return result.user;
   } catch (error: any) {
+    // Firebase occasionally throws an internal error (e.g. auth/error-code:-47) even
+    // when the popup sign-in actually completed successfully and the user is now
+    // authenticated in the local auth state.  This happens due to cross-origin timing
+    // in the popup→main-window handshake.  If auth.currentUser is already set, the
+    // sign-in succeeded; apply the domain check and return the user so the caller
+    // never sees the confusing internal error code.
+    if (error?.code?.startsWith('auth/error-code:') && auth.currentUser) {
+      const currentUser = auth.currentUser;
+      if (!currentUser.email?.endsWith('@atos.net') && !currentUser.email?.endsWith('@eviden.com')) {
+        await auth.signOut();
+        throw new Error("Access restricted to Atos corporate accounts.");
+      }
+      console.warn('[loginWithGoogle] Popup auth threw internal error but user is authenticated; proceeding:', error.code);
+      return currentUser;
+    }
     console.error("Firebase Login Error:", error.message);
     throw error;
   }
