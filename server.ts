@@ -41,12 +41,21 @@ const initializeFirebase = () => {
     // Check if an app is already initialized
     if (getApps().length > 0) return getApp();
 
+<<<<<<< HEAD
+=======
+    // Prioritize Environment Variables from Cloud Run
+>>>>>>> 408f1580f3d5be1296ec6055245b879d7b96f6a2
     const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
     const databaseId = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
     
     try {
+<<<<<<< HEAD
         console.log(`Initializing Firebase for Project: ${projectId}, DB: ${databaseId}`);
         return initializeApp({ 
+=======
+        // This is the standard initialization for Cloud Run
+        return admin.initializeApp({ 
+>>>>>>> 408f1580f3d5be1296ec6055245b879d7b96f6a2
             projectId, 
             databaseId 
         });
