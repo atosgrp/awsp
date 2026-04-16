@@ -1,3 +1,4 @@
+import { getFirestore } from 'firebase-admin/firestore';
 import { readFileSync, existsSync } from 'fs';
 import express from 'express';
 import path from 'path';
@@ -7,7 +8,6 @@ import rateLimit from 'express-rate-limit';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import admin from 'firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/googleai';
 
@@ -68,44 +68,45 @@ const atosGoNextFlow = ai.defineFlow(
     },
     async (userInput) => {
         try {
-            // Ensure Admin is initialized first
-            if (admin.apps.length === 0) {
-                admin.initializeApp({
-                    projectId: 'supple-century-492713-e9'
-                });
-            }
-
-            // CORRECT WAY to get a named database in Node.js Admin SDK:
+            // 1. Initialize with your specific Database ID
             const dbId = 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
             const db = getFirestore(dbId); 
             
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
-            // Search the collection
-            const snapshot = await db.collection('Next26_Knowledge').limit(3).get();
-            
+            // 2. Perform the Vector Search 
+            // This is what the new index enables! It finds the MOST RELEVANT snippets.
+            console.log("Querying vector index...");
+            const snapshot = await db.collection('Next26_Knowledge')
+                .findNearest('vector_embedding', 
+                    // This generates the "math" for the user's question to compare against the index
+                    await ai.embed({ model: 'googleai/text-embedding-004', content: actualQuestion }), 
+                    {
+                        limit: 5,
+                        distanceMeasure: 'COSINE'
+                    }
+                ).get();
+
             let contextText = "";
             snapshot.forEach(doc => {
                 const data = doc.data();
-                contextText += `\nDocument: ${data.title}\nContent: ${data.text || data.summary || ''}\n`;
+                contextText += `\nSource: ${data.title}\nContent: ${data.text || data.summary || ''}\n`;
             });
 
-            const finalPrompt = `
-              You are an expert Atos sales engineer. Use the following context to answer:
-              CONTEXT: ${contextText || "No documents found."} 
-              USER QUESTION: ${actualQuestion}
-            `;
-
+            // 3. Send the relevant data to Gemini
             const llmResponse = await ai.generate({
                 model: 'googleai/gemini-1.5-flash',
-                prompt: finalPrompt,
-                config: { temperature: 0.4 }
+                prompt: `
+                  You are an Atos strategy expert. Use the following context to answer the question accurately.
+                  CONTEXT: ${contextText || "No matching documents found."} 
+                  QUESTION: ${actualQuestion}
+                `,
+                config: { temperature: 0.3 }
             });
 
             return llmResponse.text;
         } catch (error: any) {
-            console.error('GENKIT CRASH:', error);
-            // This will show you the ACTUAL reason if it fails (like permissions)
+            console.error('Librarian Error:', error);
             return `Librarian Error: ${error.message}`;
         }
     }
