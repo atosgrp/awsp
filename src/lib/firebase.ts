@@ -35,10 +35,18 @@ import {
   deleteObject 
 } from 'firebase/storage';
 
-// IMPORT: Moving up two levels to find the config in the root
-import firebaseConfig from '../../firebase-applet-config.json';
+// --- 1. THE FIX: REMOVED THE JSON IMPORT AND ADDED THE CONFIG DIRECTLY ---
+const firebaseConfig = {
+  apiKey: "YOUR_FIREBASE_WEB_API_KEY", // Replace with the API key from your JSON file
+  authDomain: "supple-century-492713-e9.firebaseapp.com",
+  projectId: "supple-century-492713-e9",
+  storageBucket: "supple-century-492713-e9.firebasestorage.app",
+  messagingSenderId: "YOUR_SENDER_ID", // Replace with the ID from your JSON file
+  appId: "YOUR_APP_ID", // Replace with the App ID from your JSON file
+  measurementId: "YOUR_MEASUREMENT_ID", // Replace with the ID from your JSON file
+  firestoreDatabaseId: "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5"
+};
 
-// --- SMART AUTH DOMAIN LOGIC ---
 const isLocal = window.location.hostname === 'localhost' || 
                  window.location.hostname.includes('cloudworkstations.dev') ||
                  window.location.hostname.includes('webcontainer.io');
@@ -53,7 +61,7 @@ const finalConfig = {
 const app = initializeApp(finalConfig);
 
 export const auth = getAuth(app);
-// CRITICAL: Pointing to your specific named database
+// Using the specific named database ID
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
@@ -77,7 +85,6 @@ export const loginWithGoogle = async () => {
   }
 };
 
-// THE PREVIOUSLY MISSING FUNCTION:
 export const handleRedirectResult = async () => {
   try {
     const result = await getRedirectResult(auth);
