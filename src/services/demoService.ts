@@ -227,24 +227,37 @@ export const demoService = {
       throw new Error('UNAUTHORIZED: Access Denied. Your account is not on the Atos authorized list.');
     }
 
+    // Determine the role from the authorized user doc (if present)
+    const authData = authDoc ? (authDoc.data() as any) : null;
+    const resolvedRole: 'admin' | 'user' = authData?.role || (isBootstrapAdmin ? 'admin' : 'user');
+
+    // Build a baseline user from Firebase auth data that can be returned even if
+    // Firestore read/write is denied (e.g. new users without write permission yet).
+    const baseUser: User = {
+      id: firebaseUser.uid,
+      email: email,
+      role: resolvedRole,
+      lastActive: Date.now(),
+      displayName: firebaseUser.displayName || ''
+    };
+
     // Now check/create the user document
     const userDocRef = doc(db, 'users', firebaseUser.uid);
     let userDoc;
     try {
       userDoc = await getDoc(userDocRef);
     } catch (e) {
-      handleFirestoreError(e, OperationType.GET, `users/${firebaseUser.uid}`);
-      throw e; // Should not reach here as handleFirestoreError throws
+      console.warn('[processAuthenticatedUser] Could not read user document, using auth data:', e);
+      return baseUser;
     }
     
     if (!userDoc.exists()) {
       console.log('Whitelist Status: [Found] - Creating new user document.');
-      const data = authDoc ? (authDoc.data() as any) : null;
       
       try {
         await setDoc(userDocRef, {
           email: email,
-          role: data?.role || (isBootstrapAdmin ? 'admin' : 'user'),
+          role: resolvedRole,
           uid: firebaseUser.uid,
           displayName: firebaseUser.displayName || '',
           photoURL: firebaseUser.photoURL || '',
@@ -253,15 +266,24 @@ export const demoService = {
         });
         userDoc = await getDoc(userDocRef);
       } catch (e) {
-        handleFirestoreError(e, OperationType.WRITE, `users/${firebaseUser.uid}`);
+        console.warn('[processAuthenticatedUser] Could not create user document, using auth data:', e);
+        return baseUser;
       }
     } else {
       console.log('Whitelist Status: [Found] - User document exists.');
-      // Update last active
-      await setDoc(userDocRef, { lastActive: Date.now() }, { merge: true });
+      // Update last active — ignore failures (non-critical)
+      try {
+        await setDoc(userDocRef, { lastActive: Date.now() }, { merge: true });
+      } catch (e) {
+        console.warn('[processAuthenticatedUser] Could not update lastActive:', e);
+      }
     }
 
-    const data = userDoc.data() as any;
+    const data = userDoc?.data() as any;
+    if (!data) {
+      console.warn('[processAuthenticatedUser] User document has no data, using auth data');
+      return baseUser;
+    }
     console.log('Login successful. Role:', data.role);
     return {
       id: firebaseUser.uid,

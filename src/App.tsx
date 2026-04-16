@@ -116,9 +116,6 @@ function AppContent() {
     );
   }
 
-  if (user && (!user.firstName || !user.lastName)) {
-    return <Onboarding user={user} onComplete={() => {}} />;
-  }
 
   return (
     <div className="min-h-screen bg-[#F8F9FA]">
