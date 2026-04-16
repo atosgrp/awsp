@@ -150,6 +150,23 @@ const atosGoNextFlow = ai.defineFlow(
             return llmResponse.text;
         } catch (error: any) {
             const message = error?.message || String(error);
+            if (
+                error?.code === 9 ||
+                message.includes('FAILED_PRECONDITION') ||
+                message.includes('no matching index') ||
+                message.includes('vector_embedding')
+            ) {
+                console.error(
+                    '❌ Vector index missing. Create a COSINE vector index on ' +
+                    'Next26_Knowledge/vector_embedding (dimension 768) in the Firebase Console ' +
+                    `for database ${DB_ID}.`
+                );
+                return (
+                    'Librarian Error: Vector index not found. ' +
+                    'Please create a COSINE index on Next26_Knowledge/vector_embedding ' +
+                    `(dimension 768) in the Firebase Console for database ${DB_ID}.`
+                );
+            }
             console.error('❌ Librarian Error:', message, error);
             return `Librarian Error: ${message}`;
         }
@@ -223,6 +240,22 @@ async function startServer() {
             res.json({ text: response });
         } catch (error: any) {
             res.status(500).json({ error: error.message || 'AI service failed' });
+        }
+    });
+
+    app.post('/api/embed', authenticate, limiter, async (req, res) => {
+        const { text } = req.body;
+        if (!text) return res.status(400).json({ error: 'text required' });
+
+        try {
+            const result = await genkitAI.models.embedContent({
+                model: 'text-embedding-004',
+                contents: [{ role: 'user', parts: [{ text }] }],
+            });
+            const embedding = result.embeddings[0].values;
+            res.json({ embedding });
+        } catch (error: any) {
+            res.status(500).json({ error: error.message || 'Embedding failed' });
         }
     });
 

@@ -318,8 +318,8 @@ export default function AtosIntel({ user }: AtosIntelProps) {
       
       try {
         const parsedError = JSON.parse(errorMessage);
-        if (parsedError.error?.message) {
-          displayMessage = `AI Error: ${parsedError.error.message}`;
+        if (parsedError.error) {
+          displayMessage = `AI Error: ${parsedError.error}`;
         }
       } catch (e) {
         // Not a JSON error
