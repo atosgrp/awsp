@@ -197,8 +197,17 @@ export const demoService = {
     // Force a fresh ID token so Firestore security rules see the authenticated
     // identity immediately. This replaces the old 500ms sleep and is robust
     // against token-propagation delays without any arbitrary wait.
+    // Note: for brand-new accounts the Firebase backend may not have finished
+    // initialising the account when this refresh is requested, which can cause
+    // an internal error (e.g. auth/error-code:-47).  We catch and swallow the
+    // failure so the existing short-lived token from the sign-in can be used
+    // for the Firestore queries below.
     console.log('Identity Settling: Refreshing ID token...');
-    await firebaseUser.getIdToken(/* forceRefresh */ true);
+    try {
+      await firebaseUser.getIdToken(/* forceRefresh */ true);
+    } catch (tokenError: any) {
+      console.warn('[processAuthenticatedUser] Token refresh failed, proceeding with existing token:', tokenError?.code ?? tokenError);
+    }
 
     // Domain Lock: Only allow @atos.net or @eviden.com
     if (!email.endsWith('@atos.net') && !email.endsWith('@eviden.com')) {
