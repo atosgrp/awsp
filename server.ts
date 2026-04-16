@@ -1,4 +1,4 @@
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
+import { initializeApp, getApps, getApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { createHash } from 'crypto';
@@ -56,7 +56,23 @@ const DB_ID = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-
 let db: ReturnType<typeof getFirestore>;
 try {
     console.log(`🚀 Initializing Firebase for Project: ${projectId}, DB: ${DB_ID}`);
-    const adminApp = getApps().length > 0 ? getApp() : initializeApp({ projectId, databaseId: DB_ID });
+    if (!getApps().length) {
+        if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
+            // Explicit service account credentials (required for local dev without ADC)
+            let privateKey = process.env.FIREBASE_PRIVATE_KEY;
+            if (privateKey.startsWith('"') && privateKey.endsWith('"')) {
+                privateKey = privateKey.slice(1, -1);
+            }
+            privateKey = privateKey.replace(/\\n/g, '\n');
+            initializeApp({
+                credential: cert({ projectId, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey }),
+            });
+        } else {
+            // Fall back to Application Default Credentials (Cloud Run, GCE, etc.)
+            initializeApp({ projectId });
+        }
+    }
+    const adminApp = getApp();
     db = getFirestore(adminApp, DB_ID);
 } catch (error) {
     console.error('❌ Firebase Admin init error:', error);
@@ -75,6 +91,9 @@ function getCacheKey(prompt: string): string {
 const MAX_CHARS_PER_CHUNK = 1500;
 const MAX_CONTEXT_CHARS = 7500;
 
+// Embedding model — must match the EMBEDDING_MODEL constant in the worker scripts.
+const EMBEDDING_MODEL = 'googleai/text-embedding-004';
+
 // --- 3. Define AI Flow (RAG with Vector Search) ---
 const atosGoNextFlow = ai.defineFlow(
     {
@@ -88,9 +107,12 @@ const atosGoNextFlow = ai.defineFlow(
 
             // Vector Search using the index you created
             console.log("🔍 Querying vector index...");
+            // ai.embed() returns an array of objects with an `embedding` property.
+            // We extract the raw number[] that Firestore's findNearest expects.
+            const embedResponse = await ai.embed({ embedder: EMBEDDING_MODEL, content: actualQuestion });
+            const queryVector = embedResponse[0].embedding;
             const snapshot = await db.collection('Next26_Knowledge')
-                .findNearest('vector_embedding', 
-                    await ai.embed({ model: 'googleai/text-embedding-004', content: actualQuestion }), 
+                .findNearest('vector_embedding', queryVector, 
                     {
                         limit: 5,
                         distanceMeasure: 'COSINE'
@@ -100,7 +122,8 @@ const atosGoNextFlow = ai.defineFlow(
             let contextText = "";
             snapshot.forEach(doc => {
                 const data = doc.data();
-                const chunk = (data.text || data.summary || '').substring(0, MAX_CHARS_PER_CHUNK);
+                // `text` is populated by syncDocsWorker; fall back to title for older docs.
+                const chunk = (data.text || data.summary || data.title || '').substring(0, MAX_CHARS_PER_CHUNK);
                 contextText += `\nSource: ${data.title}\nContent: ${chunk}\n`;
             });
             if (contextText.length > MAX_CONTEXT_CHARS) {
@@ -187,6 +210,9 @@ async function startServer() {
 
         try {
             const response = await atosGoNextFlow(prompt);
+            if (typeof response === 'string' && response.startsWith('Librarian Error:')) {
+                return res.status(500).json({ error: response });
+            }
             responseCache.set(cacheKey, { text: response, expiresAt: Date.now() + CACHE_TTL_MS });
             res.json({ text: response });
         } catch (error: any) {

@@ -13,25 +13,45 @@ const PDFParse = pdfParseModule.PDFParse;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load config
+// Load Firebase config — prefer env vars, fall back to local JSON file.
+let firebaseConfig: Record<string, string>;
 const configPath = path.resolve(__dirname, '../../firebase-applet-config.json');
-const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+if (fs.existsSync(configPath)) {
+  firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+} else if (process.env.FIREBASE_PROJECT_ID) {
+  firebaseConfig = {
+    projectId: process.env.FIREBASE_PROJECT_ID,
+    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || '',
+  };
+} else {
+  console.error(
+    '❌ firebase-applet-config.json not found and FIREBASE_PROJECT_ID env var is not set.\n' +
+    'Create firebase-applet-config.json in the repo root or set FIREBASE_PROJECT_ID.'
+  );
+  process.exit(1);
+}
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 
-const GEMINI_API_KEY = process.env.GOOGLE_GENAI_API_KEY;
+const GEMINI_API_KEY = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
 
 if (!GEMINI_API_KEY) {
-  console.error('GEMINI_API_KEY is missing');
+  console.error('❌ Missing Gemini API key. Set GOOGLE_GENAI_API_KEY (preferred) or GEMINI_API_KEY.');
   process.exit(1);
 }
 
+// Shared secret used by Firestore Security Rules to allow worker writes.
+const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
+
 const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+
+// Embedding model used both here and in server.ts — they MUST match.
+const EMBEDDING_MODEL = 'text-embedding-004';
 
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
-    model: 'gemini-embedding-2-preview',
+    model: EMBEDDING_MODEL,
     contents: [{ role: 'user', parts: [{ text }] }]
   });
   return response.embeddings[0].values;
@@ -46,6 +66,9 @@ function chunkText(text: string, maxLength: number = 30000): string[] {
   }
   return chunks;
 }
+
+// Maximum characters of extracted text stored back to Firestore for RAG context.
+const MAX_TEXT_CHARS = 2000;
 
 async function runSync() {
   console.log('Starting document sync and vectorization...');
@@ -101,17 +124,22 @@ async function runSync() {
         allTextContents.push(`--- Document: ${data.title} ---\n${textContent}`);
       }
 
-      if (!data.embedding && !data.vector_embedding) {
+      // Re-vectorize only when the embedding model has changed or embeddings are missing.
+      // This avoids expensive re-embedding on every sync run for large document sets.
+      const needsVectorization = data.embeddingModel !== EMBEDDING_MODEL || !data.vector_embedding;
+      if (needsVectorization) {
         console.log(`Vectorizing document: ${data.title}`);
         try {
-          const chunks = chunkText(textContent);
-          // Use gemini-embedding-2-preview or text-embedding-004
+          const chunks = chunkText(textContent || `Title: ${data.title}\nFilename: ${data.filename}`);
           const embedding = await embedText(chunks[0]);
-          
+          const truncatedText = (textContent || '').substring(0, MAX_TEXT_CHARS);
+
           await updateDoc(doc(db, 'Next26_Knowledge', document.id), {
             vector_embedding: embedding,
-            embedding: embedding, // Keep both for compatibility
-            workerSecret: 'atos-intel-worker-2026'
+            embedding: embedding, // Kept in sync during migration period
+            text: truncatedText,  // Store for RAG context retrieval in server.ts
+            embeddingModel: EMBEDDING_MODEL,
+            workerSecret: WORKER_SECRET
           });
           updatedCount++;
         } catch (error) {
@@ -132,7 +160,7 @@ async function runSync() {
     console.log('Creating Gemini Context Cache...');
     try {
       const cache = await ai.caches.create({
-        model: 'gemini-3.1-pro-preview',
+        model: 'gemini-2.5-flash',
         config: {
           systemInstruction: {
             role: 'system',
@@ -150,7 +178,7 @@ async function runSync() {
       await setDoc(doc(db, 'System_Config', 'gemini_cache'), {
         cacheName: cache.name,
         updatedAt: Date.now(),
-        workerSecret: 'atos-intel-worker-2026'
+        workerSecret: WORKER_SECRET
       });
 
     } catch (cacheError) {

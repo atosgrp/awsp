@@ -9,24 +9,44 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load config
+// Load Firebase config — prefer env vars, fall back to local JSON file.
+let firebaseConfig: Record<string, string>;
 const configPath = path.resolve(__dirname, '../../firebase-applet-config.json');
-const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+if (fs.existsSync(configPath)) {
+  firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+} else if (process.env.FIREBASE_PROJECT_ID) {
+  firebaseConfig = {
+    projectId: process.env.FIREBASE_PROJECT_ID,
+    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || '',
+  };
+} else {
+  console.error(
+    '❌ firebase-applet-config.json not found and FIREBASE_PROJECT_ID env var is not set.\n' +
+    'Create firebase-applet-config.json in the repo root or set FIREBASE_PROJECT_ID.'
+  );
+  process.exit(1);
+}
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY;
 if (!GEMINI_API_KEY) {
-  console.error('GEMINI_API_KEY is required');
+  console.error('❌ Missing Gemini API key. Set GEMINI_API_KEY or GOOGLE_GENAI_API_KEY.');
   process.exit(1);
 }
 
+// Shared secret used by Firestore Security Rules to allow worker writes.
+const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
+
 const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+
+// Embedding model — must match the model used in server.ts (text-embedding-004).
+const EMBEDDING_MODEL = 'text-embedding-004';
 
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
-    model: 'gemini-embedding-2-preview',
+    model: EMBEDDING_MODEL,
     contents: [{ role: 'user', parts: [{ text }] }]
   });
   return response.embeddings[0].values;
@@ -95,7 +115,7 @@ async function runIngestion() {
           timestamp: Date.now(),
           urlHash,
           embedding,
-          workerSecret: 'atos-intel-worker-2026'
+          workerSecret: WORKER_SECRET
         };
         
         // 5. Save to Firestore
