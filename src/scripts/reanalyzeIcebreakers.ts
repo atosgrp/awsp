@@ -2,11 +2,34 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
-import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import * as fs from 'fs';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
 
 dotenv.config();
 
-const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId;
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Load Firebase project config — prefer env var, fall back to JSON file.
+const configFilePath = path.resolve(__dirname, '../../firebase-applet-config.json');
+let projectIdFromConfig: string | undefined;
+let dbIdFromConfig: string | undefined;
+
+if (fs.existsSync(configFilePath)) {
+  const fileConfig = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
+  projectIdFromConfig = fileConfig.projectId;
+  dbIdFromConfig = fileConfig.firestoreDatabaseId;
+} else if (!process.env.FIREBASE_PROJECT_ID) {
+  console.error(
+    '❌ firebase-applet-config.json not found and FIREBASE_PROJECT_ID env var is not set.\n' +
+    'Create firebase-applet-config.json in the repo root or set FIREBASE_PROJECT_ID.'
+  );
+  process.exit(1);
+}
+
+const projectId = process.env.FIREBASE_PROJECT_ID || projectIdFromConfig;
+const dbId = process.env.FIREBASE_DATABASE_ID || dbIdFromConfig;
 
 if (process.env.FIREBASE_PRIVATE_KEY) {
   let privateKey = process.env.FIREBASE_PRIVATE_KEY;
@@ -26,7 +49,7 @@ if (process.env.FIREBASE_PRIVATE_KEY) {
   initializeApp({ projectId });
 }
 
-const db = getFirestore(undefined, firebaseConfig.firestoreDatabaseId);
+const db = getFirestore(undefined, dbId);
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 async function reanalyzeIcebreakers() {
@@ -73,7 +96,7 @@ async function reanalyzeIcebreakers() {
     
     try {
       const response = await ai.models.generateContent({
-        model: 'gemini-3.1-pro-preview',
+        model: 'gemini-2.5-flash',
         contents: prompt
       });
       

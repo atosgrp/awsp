@@ -36,9 +36,10 @@ import {
 } from 'firebase/storage';
 
 // --- THE CONFIG FIX ---
-// Replace the values below with the ones from your local JSON file.
+// VITE_FIREBASE_API_KEY overrides the fallback value below so the key can be
+// rotated without a code change.  The fallback keeps existing deployments working.
 const firebaseConfig = {
-  "apiKey": "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
+  "apiKey": import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
   "authDomain": "supple-century-492713-e9.firebaseapp.com",
   "projectId": "supple-century-492713-e9",
   "storageBucket": "supple-century-492713-e9.firebasestorage.app",

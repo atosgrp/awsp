@@ -141,11 +141,31 @@
         "title": { "type": "string" },
         "filename": { "type": "string" },
         "mimeType": { "type": "string" },
-        "data": { "type": "string" },
+        "data": { "type": "string", "description": "Legacy base64 document content" },
+        "url": { "type": "string", "description": "Firebase Storage download URL" },
+        "storagePath": { "type": "string", "description": "Path in Firebase Storage" },
         "uploadedBy": { "type": "string" },
-        "uploadedAt": { "type": "number" }
+        "uploadedAt": { "type": "number" },
+        "vector_embedding": {
+          "type": "array",
+          "items": { "type": "number" },
+          "description": "Firestore vector field used by findNearest for semantic search"
+        },
+        "embedding": {
+          "type": "array",
+          "items": { "type": "number" },
+          "description": "Legacy alias for vector_embedding kept for backwards compatibility"
+        },
+        "text": {
+          "type": "string",
+          "description": "Truncated plain-text content (up to 2000 chars) stored for RAG context retrieval"
+        },
+        "embeddingModel": {
+          "type": "string",
+          "description": "Name of the embedding model used to generate vector_embedding. syncDocsWorker re-vectorizes only when this differs from the current model."
+        }
       },
-      "required": ["title", "filename", "mimeType", "data", "uploadedBy", "uploadedAt"]
+      "required": ["title", "filename", "mimeType", "uploadedBy", "uploadedAt"]
     },
     "LiveBriefing": {
       "title": "LiveBriefing",

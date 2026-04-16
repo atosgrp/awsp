@@ -100,7 +100,9 @@ export interface KnowledgeDoc {
   data?: string; // Legacy base64 data
   uploadedBy: string;
   uploadedAt: number;
-  embedding?: number[];
+  embedding?: number[]; // Kept in sync with vector_embedding during the current migration period; will be removed once all readers use vector_embedding
+  vector_embedding?: number[]; // Firestore vector index field used by findNearest
+  text?: string; // Truncated plain-text content stored for RAG context retrieval
 }
 
 export interface TeamPin {
