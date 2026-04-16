@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --outfile=dist/server.js --external:express --external:vite --external:path --external:url --external:helmet --external:express-rate-limit --external:cors --external:dotenv --external:firebase-admin --external:genkit --external:@genkit-ai/googleai --external:@genkit-ai/firebase",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --outfile=dist/server.js --external:express --external:vite --external:path --external:url --external:helmet --external:express-rate-limit --external:cors --external:dotenv --external:firebase-admin --external:genkit --external:@genkit-ai/google-genai --external:@genkit-ai/firebase",
     "start": "node dist/server.js",
     "preview": "vite preview",
     "clean": "rm -rf dist",
@@ -15,7 +15,7 @@
     "@genkit-ai/ai": "^1.32.0",
     "@genkit-ai/core": "^1.32.0",
     "@genkit-ai/firebase": "^1.32.0",
-    "@genkit-ai/googleai": "^1.28.0",
+    "@genkit-ai/google-genai": "^1.32.0",
     "@google/genai": "^1.29.0",
     "@react-google-maps/api": "^2.20.8",
     "@tailwindcss/vite": "^4.1.14",
