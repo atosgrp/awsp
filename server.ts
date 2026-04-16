@@ -67,16 +67,15 @@ const atosGoNextFlow = ai.defineFlow(
     },
     async (userInput) => {
         try {
-            // Ensure Firebase is ready at runtime
             initializeApp();
-            const db = admin.firestore();
+            // Force the backend to use your named DB ID from the config
+            const dbId = 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
+            const db = admin.firestore(dbId); 
             
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
-            // Search Next26_Knowledge
-            const snapshot = await db.collection('Next26_Knowledge')
-                .limit(3)
-                .get();
+            // Search the Next26_Knowledge collection
+            const snapshot = await db.collection('Next26_Knowledge').limit(3).get();
 
             let contextText = "";
             snapshot.forEach(doc => {
@@ -85,10 +84,8 @@ const atosGoNextFlow = ai.defineFlow(
             });
 
             const finalPrompt = `
-              You are an expert Atos sales engineer. Use the following Atos Intel context to answer the user's question. 
-              If the answer isn't in the context, use your general knowledge but mention it's "based on general Atos expertise."
-              
-              CONTEXT: ${contextText || "No specific documents found in library."} 
+              You are an expert Atos sales engineer. Use the following context to answer:
+              CONTEXT: ${contextText || "No documents found."} 
               USER QUESTION: ${actualQuestion}
             `;
 
@@ -100,8 +97,9 @@ const atosGoNextFlow = ai.defineFlow(
 
             return llmResponse.text;
         } catch (error: any) {
-            console.error('Genkit Flow Error:', error);
-            return "I encountered an error accessing the knowledge base.";
+            console.error('GENKIT CRASH:', error);
+            // This will tell us the EXACT error in the frontend console
+            return `Librarian Error: ${error.message}`;
         }
     }
 );
