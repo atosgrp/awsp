@@ -17,7 +17,32 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // --- 1. Initialize Genkit ---
+// Debug: log which environment variables are present (without exposing values).
+// Only runs outside of production to avoid noisy logs in deployed environments.
+if (process.env.NODE_ENV !== 'production') {
+    console.log('🔑 GOOGLE_GENAI_API_KEY:', process.env.GOOGLE_GENAI_API_KEY ? '✅ Set' : '❌ Missing');
+    console.log('🔑 GEMINI_API_KEY:', process.env.GEMINI_API_KEY ? '✅ Set' : '❌ Missing');
+}
+
+// GOOGLE_GENAI_API_KEY is the primary key; GEMINI_API_KEY is accepted as a fallback.
 const apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
+// Track which env var supplied the key so the health endpoint can report it.
+const geminiKeySource = process.env.GOOGLE_GENAI_API_KEY
+    ? 'GOOGLE_GENAI_API_KEY'
+    : process.env.GEMINI_API_KEY
+        ? 'GEMINI_API_KEY'
+        : null;
+
+// Validate that the API key exists before attempting to initialize Genkit.
+// Without this check, googleAI({ apiKey: undefined }) causes the cryptic
+// "Cannot convert undefined or null to object" error at runtime.
+if (!apiKey) {
+    throw new Error(
+        '❌ Missing Gemini API key. Set GOOGLE_GENAI_API_KEY (preferred) or GEMINI_API_KEY ' +
+        'in your environment variables or .env file.'
+    );
+}
+
 const ai = genkit({
     plugins: [googleAI({ apiKey })],
 });
@@ -86,8 +111,9 @@ const atosGoNextFlow = ai.defineFlow(
 
             return llmResponse.text;
         } catch (error: any) {
-            console.error('❌ Librarian Error:', error);
-            return `Librarian Error: ${error.message}`;
+            const message = error?.message || String(error);
+            console.error('❌ Librarian Error:', message, error);
+            return `Librarian Error: ${message}`;
         }
     }
 );
@@ -107,7 +133,17 @@ async function startServer() {
     });
 
     app.get('/api/health', (req, res) => {
-        res.json({ status: 'ok', engine: 'Genkit/Atos-Go-Next', time: new Date().toISOString() });
+        const health: Record<string, unknown> = {
+            status: 'ok',
+            engine: 'Genkit/Atos-Go-Next',
+            time: new Date().toISOString(),
+            geminiKeyConfigured: !!apiKey,
+        };
+        // In non-production environments also reveal which env var supplied the key.
+        if (process.env.NODE_ENV !== 'production') {
+            health.geminiKeySource = geminiKeySource ?? 'none';
+        }
+        res.json(health);
     });
 
     // Modular Authentication Middleware
