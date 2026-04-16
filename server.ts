@@ -37,21 +37,16 @@ const ai = genkit({
 const initializeApp = () => {
     if (admin.apps.length > 0) return admin.app();
 
-    const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || 'supple-century-492713-e9';
+    // Prioritize Environment Variables from Cloud Run
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
+    const databaseId = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
     
     try {
-        if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
-            return admin.initializeApp({
-                credential: admin.credential.cert({
-                    projectId,
-                    clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-                    privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
-                }),
-                databaseId: firebaseConfig.firestoreDatabaseId || '(default)'
-            });
-        }
-        // Fallback for Cloud Run (Uses built-in Service Account)
-        return admin.initializeApp({ projectId, databaseId: firebaseConfig.firestoreDatabaseId || '(default)' });
+        // This is the standard initialization for Cloud Run
+        return admin.initializeApp({ 
+            projectId, 
+            databaseId 
+        });
     } catch (error) {
         console.error('Firebase Admin init error:', error);
         return null;
