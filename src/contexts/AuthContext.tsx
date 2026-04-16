@@ -66,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           
           if (isAutoEnrollDomain) {
             setUser({
-              uid: firebaseUser.uid,
+              id: firebaseUser.uid,
               email: email,
               displayName: firebaseUser.displayName || 'Atos Colleague',
               photoURL: firebaseUser.photoURL || '',

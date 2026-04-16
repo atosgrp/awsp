@@ -1,5 +1,5 @@
 import { Demo, User, DemoRun } from '../types';
-import { auth, db, googleProvider, loginWithGoogle, handleRedirectResult, signOut, doc, getDoc, setDoc, collection, getDocs, query, where, addDoc, deleteDoc, updateDoc, onSnapshot } from '../lib/firebase';
+import { auth, db, googleProvider, loginWithGoogle, handleRedirectResult, signOut, doc, getDoc, setDoc, collection, getDocs, query, where, addDoc, deleteDoc, onSnapshot } from '../lib/firebase';
 import { orderBy } from 'firebase/firestore';
 
 const STORAGE_KEY = 'demo_station_data';
@@ -35,7 +35,31 @@ interface FirestoreErrorInfo {
   }
 }
 
+function getFirebaseErrorMessage(error: unknown): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code: string }).code;
+    switch (code) {
+      case 'permission-denied':
+        return 'Permission denied. Contact your administrator to enable profile updates.';
+      case 'not-found':
+        return 'User profile document not found. Please log out and log back in.';
+      case 'unauthenticated':
+        return 'Not authenticated. Please log out and log back in.';
+      case 'unavailable':
+        return 'Service unavailable. Please try again in a moment.';
+      case 'invalid-argument':
+        return 'Invalid data. Please check your input and try again.';
+      default:
+        return `Firebase error (${code}): ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
+  return error instanceof Error ? error.message : 'An unexpected error occurred. Please try again.';
+}
+
 function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const firebaseCode = (error && typeof error === 'object' && 'code' in error)
+    ? (error as { code: string }).code
+    : 'unknown';
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -54,8 +78,12 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
     operationType,
     path
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  console.error(`[Firestore] ❌ ${operationType} failed on "${path}"`);
+  console.error(`[Firestore] Error Code: ${firebaseCode}`);
+  console.error(`[Firestore] Error Message: ${errInfo.error}`);
+  console.error(`[Firestore] User ID: ${errInfo.authInfo.userId ?? 'unauthenticated'}`);
+  console.error('[Firestore] Full details:', errInfo);
+  throw new Error(getFirebaseErrorMessage(error));
 }
 
 export const downloadMarkdown = (markdown: string, filename: string) => {
@@ -199,24 +227,37 @@ export const demoService = {
       throw new Error('UNAUTHORIZED: Access Denied. Your account is not on the Atos authorized list.');
     }
 
+    // Determine the role from the authorized user doc (if present)
+    const authData = authDoc ? (authDoc.data() as any) : null;
+    const resolvedRole: 'admin' | 'user' = authData?.role || (isBootstrapAdmin ? 'admin' : 'user');
+
+    // Build a baseline user from Firebase auth data that can be returned even if
+    // Firestore read/write is denied (e.g. new users without write permission yet).
+    const baseUser: User = {
+      id: firebaseUser.uid,
+      email: email,
+      role: resolvedRole,
+      lastActive: Date.now(),
+      displayName: firebaseUser.displayName || ''
+    };
+
     // Now check/create the user document
     const userDocRef = doc(db, 'users', firebaseUser.uid);
     let userDoc;
     try {
       userDoc = await getDoc(userDocRef);
     } catch (e) {
-      handleFirestoreError(e, OperationType.GET, `users/${firebaseUser.uid}`);
-      throw e; // Should not reach here as handleFirestoreError throws
+      console.warn('[processAuthenticatedUser] Could not read user document, using auth data:', e);
+      return baseUser;
     }
     
     if (!userDoc.exists()) {
       console.log('Whitelist Status: [Found] - Creating new user document.');
-      const data = authDoc ? (authDoc.data() as any) : null;
       
       try {
         await setDoc(userDocRef, {
           email: email,
-          role: data?.role || (isBootstrapAdmin ? 'admin' : 'user'),
+          role: resolvedRole,
           uid: firebaseUser.uid,
           displayName: firebaseUser.displayName || '',
           photoURL: firebaseUser.photoURL || '',
@@ -225,15 +266,24 @@ export const demoService = {
         });
         userDoc = await getDoc(userDocRef);
       } catch (e) {
-        handleFirestoreError(e, OperationType.WRITE, `users/${firebaseUser.uid}`);
+        console.warn('[processAuthenticatedUser] Could not create user document, using auth data:', e);
+        return baseUser;
       }
     } else {
       console.log('Whitelist Status: [Found] - User document exists.');
-      // Update last active
-      await setDoc(userDocRef, { lastActive: Date.now() }, { merge: true });
+      // Update last active — ignore failures (non-critical)
+      try {
+        await setDoc(userDocRef, { lastActive: Date.now() }, { merge: true });
+      } catch (e) {
+        console.warn('[processAuthenticatedUser] Could not update lastActive:', e);
+      }
     }
 
-    const data = userDoc.data() as any;
+    const data = userDoc?.data() as any;
+    if (!data) {
+      console.warn('[processAuthenticatedUser] User document has no data, using auth data');
+      return baseUser;
+    }
     console.log('Login successful. Role:', data.role);
     return {
       id: firebaseUser.uid,
@@ -286,14 +336,19 @@ export const demoService = {
 
   // User Management (Admin only)
   updateUserProfile: async (userId: string, firstName: string, lastName: string) => {
+    if (!userId) throw new Error('Cannot update profile: user ID is missing. Please log out and log back in.');
+    console.log(`[updateUserProfile] Starting profile update for user: ${userId}`);
+    console.log(`[updateUserProfile] Updating: firstName="${firstName}", lastName="${lastName}"`);
     try {
       const userDocRef = doc(db, 'users', userId);
-      await updateDoc(userDocRef, {
+      await setDoc(userDocRef, {
         firstName,
         lastName,
         displayName: `${firstName} ${lastName}`.trim()
-      });
+      }, { merge: true });
+      console.log(`[updateUserProfile] ✅ Successfully updated profile for user: ${userId}`);
     } catch (error) {
+      console.error(`[updateUserProfile] ❌ Error updating profile for user: ${userId}`);
       handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
     }
   },
