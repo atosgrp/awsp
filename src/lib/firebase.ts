@@ -35,10 +35,20 @@ import {
   deleteObject 
 } from 'firebase/storage';
 
-// IMPORT: Moving up two levels to find the config in the root
-import firebaseConfig from '../../firebase-applet-config.json';
+// --- THE CONFIG FIX ---
+// Replace the values below with the ones from your local JSON file.
+const firebaseConfig = {
+  apiKey: "REPLACE_WITH_YOUR_API_KEY", 
+  authDomain: "supple-century-492713-e9.firebaseapp.com",
+  projectId: "supple-century-492713-e9",
+  storageBucket: "supple-century-492713-e9.firebasestorage.app",
+  messagingSenderId: "REPLACE_WITH_YOUR_SENDER_ID",
+  appId: "REPLACE_WITH_YOUR_APP_ID",
+  measurementId: "REPLACE_WITH_YOUR_MEASUREMENT_ID",
+  firestoreDatabaseId: "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5" // Your Intel DB
+};
 
-// --- SMART AUTH DOMAIN LOGIC ---
+// Smart Auth Domain selection based on the environment
 const isLocal = window.location.hostname === 'localhost' || 
                  window.location.hostname.includes('cloudworkstations.dev') ||
                  window.location.hostname.includes('webcontainer.io');
@@ -52,9 +62,9 @@ const finalConfig = {
 
 const app = initializeApp(finalConfig);
 
+// Initialize Services
 export const auth = getAuth(app);
-// CRITICAL: Pointing to your specific named database
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId); // Correctly targets named DB
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -62,6 +72,7 @@ googleProvider.setCustomParameters({
   prompt: 'select_account'
 });
 
+// Authentication Helpers
 export const loginWithGoogle = async () => {
   try {
     await setPersistence(auth, browserLocalPersistence);
@@ -77,7 +88,6 @@ export const loginWithGoogle = async () => {
   }
 };
 
-// THE PREVIOUSLY MISSING FUNCTION:
 export const handleRedirectResult = async () => {
   try {
     const result = await getRedirectResult(auth);
@@ -94,6 +104,7 @@ export const getIdToken = async () => {
   return user.getIdToken();
 };
 
+// Re-export standard Firestore/Auth functions used by components
 export { 
   signInWithPopup, 
   signInWithRedirect,

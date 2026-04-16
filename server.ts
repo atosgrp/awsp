@@ -10,6 +10,9 @@ import dotenv from 'dotenv';
 import admin from 'firebase-admin';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
+import { initializeApp, getApps, getApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 
 dotenv.config();
 
@@ -34,32 +37,26 @@ const ai = genkit({
 });
 
 // --- 3. Initialize Firebase Admin (Safe Order) ---
-const initializeApp = () => {
-    if (admin.apps.length > 0) return admin.app();
+const initializeFirebase = () => {
+    // Check if an app is already initialized
+    if (getApps().length > 0) return getApp();
 
-    const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || 'supple-century-492713-e9';
+    const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
+    const databaseId = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
     
     try {
-        if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
-            return admin.initializeApp({
-                credential: admin.credential.cert({
-                    projectId,
-                    clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-                    privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
-                }),
-                databaseId: firebaseConfig.firestoreDatabaseId || '(default)'
-            });
-        }
-        // Fallback for Cloud Run (Uses built-in Service Account)
-        return admin.initializeApp({ projectId, databaseId: firebaseConfig.firestoreDatabaseId || '(default)' });
+        console.log(`Initializing Firebase for Project: ${projectId}, DB: ${databaseId}`);
+        return initializeApp({ 
+            projectId, 
+            databaseId 
+        });
     } catch (error) {
         console.error('Firebase Admin init error:', error);
         return null;
     }
 };
 
-// --- 4. Define AI Flow (RAG) ---
-// Note: We don't call 'db' here; we wait until the flow RUNS.
+// --- 4. Define AI Flow ---
 const atosGoNextFlow = ai.defineFlow(
     {
         name: 'atosGoNextFlow',
@@ -68,9 +65,11 @@ const atosGoNextFlow = ai.defineFlow(
     },
     async (userInput) => {
         try {
-            // 1. Initialize with your specific Database ID
+            // Ensure app is initialized
+            initializeFirebase(); 
+            
             const dbId = 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
-            const db = getFirestore(dbId); 
+            const db = getFirestore(dbId); // This now has a clear app reference
             
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
