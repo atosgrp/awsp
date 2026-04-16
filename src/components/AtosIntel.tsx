@@ -363,8 +363,8 @@ export default function AtosIntel({ user }: AtosIntelProps) {
       } else {
         try {
           const parsedError = JSON.parse(errorMessage);
-          if (parsedError.error?.message) {
-            displayMessage = `AI Error: ${parsedError.error.message}`;
+          if (parsedError.error) {
+            displayMessage = `AI Error: ${parsedError.error}`;
           }
         } catch (e) {
           if (errorMessage.includes('permission')) {

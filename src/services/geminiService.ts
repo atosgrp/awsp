@@ -19,7 +19,7 @@ async function callGemini(prompt: string): Promise<string> {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.error || 'AI service request failed');
+    throw new Error(JSON.stringify({ error: errorData.error || 'AI service request failed' }));
   }
 
   const data = await response.json();
@@ -290,9 +290,27 @@ ${liveUpdatesText}`;
   },
 
   async embedText(text: string): Promise<number[]> {
-    // Embedding is now handled server-side or via a dedicated endpoint
-    console.warn('Frontend embedding called - this should be moved to backend.');
-    return new Array(768).fill(0);
+    const token = await getIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    try {
+      const response = await fetch('/api/embed', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ text }),
+      });
+      if (!response.ok) {
+        console.warn('Embedding request failed, falling back to zero vector.');
+        return new Array(768).fill(0);
+      }
+      const data = await response.json();
+      return data.embedding;
+    } catch (e) {
+      console.warn('Embedding request threw, falling back to zero vector.', e);
+      return new Array(768).fill(0);
+    }
   },
 
   async fetchLiveGoogleUpdates(docs: KnowledgeDoc[]): Promise<LiveBriefing[]> {

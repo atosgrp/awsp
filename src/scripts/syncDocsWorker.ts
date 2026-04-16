@@ -21,7 +21,7 @@ if (fs.existsSync(configPath)) {
 } else if (process.env.FIREBASE_PROJECT_ID) {
   firebaseConfig = {
     projectId: process.env.FIREBASE_PROJECT_ID,
-    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || '',
+    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5',
   };
 } else {
   console.error(
