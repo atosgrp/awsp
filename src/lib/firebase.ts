@@ -101,8 +101,12 @@ export const handleRedirectResult = async () => {
     const result = await getRedirectResult(auth);
     return result;
   } catch (error: any) {
-    console.error('Redirect result error:', error);
-    throw error;
+    // getRedirectResult can throw internal Firebase errors (e.g. auth/error-code:-47)
+    // when there is no valid redirect result to process (e.g. after a popup-based
+    // sign-in).  Treat any error here as "no redirect result" so we never corrupt
+    // the auth state or block the subsequent popup sign-in flow.
+    console.warn('Redirect result check failed (no redirect to process):', error?.code ?? error);
+    return null;
   }
 };
 

@@ -79,6 +79,14 @@ function AppContent() {
       console.error('Login error:', error);
       if (error.code === 'auth/popup-closed-by-user') {
         toast.error('Login window blocked. Please enable popups for this site.', { duration: 5000 });
+      } else if (error.code === 'auth/popup-blocked') {
+        toast.error('Login popup was blocked by your browser. Please enable popups for this site.', { duration: 5000 });
+      } else if (
+        // Catch raw Firebase internal error codes (e.g. auth/error-code:-47) that
+        // are not meaningful to end users and suggest a transient backend issue.
+        typeof error.code === 'string' && error.code.startsWith('auth/error-code:')
+      ) {
+        toast.error('Sign-in encountered a temporary issue. Please try again.', { duration: 5000 });
       } else {
         toast.error(error.message || 'Login failed');
       }

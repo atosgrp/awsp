@@ -64,7 +64,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (error: any) {
           console.error('Auth check failed, checking auto-enroll:', error);
           
-          if (isAutoEnrollDomain) {
+          // processAuthenticatedUser explicitly signs the user out and sets an
+          // UNAUTHORIZED message when the account is rejected.  In that case we
+          // must NOT attempt auto-enroll — the sign-out will trigger a second
+          // onAuthStateChanged(null) that clears the user anyway, and trying to
+          // set a user here first produces the "login loop" symptom.
+          const isUnauthorized = typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
+
+          if (isAutoEnrollDomain && !isUnauthorized) {
             setUser({
               id: firebaseUser.uid,
               email: email,
