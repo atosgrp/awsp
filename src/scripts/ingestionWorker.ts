@@ -39,7 +39,9 @@ if (!GEMINI_API_KEY) {
 // Shared secret used by Firestore Security Rules to allow worker writes.
 const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
 
-const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+// Pin the SDK to the stable v1 endpoint: text-embedding-004 is not
+// available on the default v1beta endpoint and will return a 404.
+const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY, httpOptions: { apiVersion: 'v1' } });
 
 // Embedding model — must match the model used in server.ts (text-embedding-004).
 const EMBEDDING_MODEL = 'text-embedding-004';

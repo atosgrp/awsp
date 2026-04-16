@@ -50,10 +50,10 @@ const ai = genkit({
     model: 'googleai/gemini-2.5-flash',
 });
 
-// GoogleGenAI instance for embeddings (Genkit's ai.embed() doesn't resolve
-// the embedding model reliably; the direct SDK call works the same way as
-// the ingestion/sync worker scripts).
-const genkitAI = new GoogleGenAI({ apiKey });
+// GoogleGenAI instance for embeddings.  The SDK defaults to the v1beta
+// endpoint, but text-embedding-004 is only available on the stable v1
+// endpoint, so we pin the API version here.
+const genkitAI = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1' } });
 
 // --- 2. Initialize Firebase Admin once at startup ---
 const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
@@ -98,7 +98,9 @@ const MAX_CHARS_PER_CHUNK = 1500;
 const MAX_CONTEXT_CHARS = 7500;
 
 // Embedding model — must match the EMBEDDING_MODEL constant in the worker scripts.
-const EMBEDDING_MODEL = 'googleai/text-embedding-004';
+// Use the plain model name (no 'googleai/' prefix) because we call the
+// GoogleGenAI SDK directly rather than routing through Genkit.
+const EMBEDDING_MODEL = 'text-embedding-004';
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
 const atosGoNextFlow = ai.defineFlow(
@@ -111,12 +113,15 @@ const atosGoNextFlow = ai.defineFlow(
         try {
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
-            // Vector Search using the index you created
+            // ai.embed() routes through the Genkit plugin which defaults to the
+            // v1beta endpoint where text-embedding-004 is unavailable (404).
+            // Use the GoogleGenAI SDK directly (pinned to v1 above) instead.
             console.log("🔍 Querying vector index...");
-            // ai.embed() returns an array of objects with an `embedding` property.
-            // We extract the raw number[] that Firestore's findNearest expects.
-            const embedResponse = await ai.embed({ embedder: EMBEDDING_MODEL, content: actualQuestion });
-            const queryVector = embedResponse[0].embedding;
+            const embedResult = await genkitAI.models.embedContent({
+                model: EMBEDDING_MODEL,
+                contents: [{ role: 'user', parts: [{ text: actualQuestion }] }],
+            });
+            const queryVector = embedResult.embeddings[0].values;
             const snapshot = await db.collection('Next26_Knowledge')
                 .findNearest('vector_embedding', queryVector, 
                     {
