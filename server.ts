@@ -42,7 +42,7 @@ if (!admin.apps.length) {
         console.error('Firebase Admin init error:', error);
     }
 }
-const db = admin.firestore();
+const db = admin.firestore({ databaseId: firebaseConfig.firestoreDatabaseId });
 
 // 3. Define the AI Flow with Retrieval (RAG)
 const atosGoNextFlow = ai.defineFlow(
