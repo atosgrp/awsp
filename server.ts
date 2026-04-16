@@ -95,7 +95,7 @@ const atosGoNextFlow = ai.defineFlow(
 
             // 3. Send the relevant data to Gemini
             const llmResponse = await ai.generate({
-                model: 'googleai/gemini-1.5-flash',
+                model: 'googleai/gemini-2.5-flash',
                 prompt: `
                   You are an Atos strategy expert. Use the following context to answer the question accurately.
                   CONTEXT: ${contextText || "No matching documents found."} 
