@@ -11,6 +11,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
+import { GoogleGenAI } from '@google/genai';
 
 dotenv.config();
 
@@ -48,6 +49,11 @@ const ai = genkit({
     plugins: [googleAI({ apiKey })],
     model: 'googleai/gemini-2.5-flash',
 });
+
+// GoogleGenAI instance for embeddings (Genkit's ai.embed() doesn't resolve
+// the embedding model reliably; the direct SDK call works the same way as
+// the ingestion/sync worker scripts).
+const genkitAI = new GoogleGenAI({ apiKey });
 
 // --- 2. Initialize Firebase Admin once at startup ---
 const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
@@ -88,9 +94,14 @@ const atosGoNextFlow = ai.defineFlow(
 
             // Vector Search using the index you created
             console.log("🔍 Querying vector index...");
+            const embeddingResponse = await genkitAI.models.embedContent({
+                model: 'text-embedding-004',
+                contents: [{ role: 'user', parts: [{ text: actualQuestion }] }]
+            });
+            const embedding = embeddingResponse.embeddings[0]?.values || [];
+
             const snapshot = await db.collection('Next26_Knowledge')
-                .findNearest('vector_embedding', 
-                    await ai.embed({ model: 'googleai/text-embedding-004', content: actualQuestion }), 
+                .findNearest('vector_embedding', embedding,
                     {
                         limit: 5,
                         distanceMeasure: 'COSINE'
