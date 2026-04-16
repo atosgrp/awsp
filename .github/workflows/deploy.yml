@@ -12,8 +12,8 @@ jobs:
 
       - name: Install & Build
         run: |
-          npm install
-          # Create an environment file for Vite to use during the build
+          # ADDED --legacy-peer-deps TO BYPASS ICON CONFLICTS
+          npm install --legacy-peer-deps 
           echo "VITE_GOOGLE_MAPS_API_KEY=${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}" > .env
           npm run build
 
@@ -28,6 +28,14 @@ jobs:
           service: atos-go-next
           region: us-west1
           source: .
+          # ADDED env_vars TO ENSURE BACKEND TARGETS THE CORRECT DATABASE
+          env_vars: |-
+            NODE_ENV=production
+            FIREBASE_PROJECT_ID=supple-century-492713-e9
+            FIREBASE_DATABASE_ID=ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5
+          # ENSURE THIS SECRET NAME MATCHES WHAT YOU SAVED IN GCP SECRET MANAGER
+          secrets: |-
+            GOOGLE_GENAI_API_KEY=GEMINI_API_KEY:latest
           flags: '--clear-base-image --allow-unauthenticated'
 
       - name: Deploy to Firebase Hosting (The Gateway)
