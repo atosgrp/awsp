@@ -46,6 +46,7 @@ if (!apiKey) {
 
 const ai = genkit({
     plugins: [googleAI({ apiKey })],
+    model: 'googleai/gemini-2.5-flash',
 });
 
 // --- 2. Initialize Firebase Admin once at startup ---
