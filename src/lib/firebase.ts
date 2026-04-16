@@ -35,36 +35,32 @@ import {
   deleteObject 
 } from 'firebase/storage';
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
-  authDomain: "supple-century-492713-e9.firebaseapp.com",
-  projectId: "supple-century-492713-e9",
-  storageBucket: "supple-century-492713-e9.firebasestorage.app",
-  messagingSenderId: "197283755059",
-  appId: "1:197283755059:web:61848b6cfe0d6406c71f46",
-  measurementId: "G-RY1TSTR48E"
-};
+// Import the central config
+import firebaseConfig from '../firebase-applet-config.json';
 
 // --- SMART AUTH DOMAIN LOGIC ---
-// This detects if you are in the AI Studio/IDX Preview or on your local machine
+// Detects if you are in development (localhost/IDX) or production
 const isLocal = window.location.hostname === 'localhost' || 
                  window.location.hostname.includes('cloudworkstations.dev') ||
                  window.location.hostname.includes('webcontainer.io');
 
-if (isLocal) {
-  // Use the default Firebase domain for the preview environment
-  firebaseConfig.authDomain = "supple-century-492713-e9.firebaseapp.com";
-} else {
-  // Use your high-security unified domain for the live production site
-  firebaseConfig.authDomain = "supple-century-492713-e9.web.app";
-}
+const finalConfig = {
+  ...firebaseConfig,
+  // Ensure the authDomain matches the environment to avoid login loops
+  authDomain: isLocal 
+    ? "supple-century-492713-e9.firebaseapp.com" 
+    : "supple-century-492713-e9.web.app"
+};
 
 // Initialize Firebase
-const app = initializeApp(firebaseConfig);
+const app = initializeApp(finalConfig);
 
-// Initialize Services
+// Initialize Services using the ID from your config file
 export const auth = getAuth(app);
-export const db = getFirestore(app, "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5");
+
+// CRITICAL: Since you deleted the default DB, we MUST use this ID
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -75,16 +71,13 @@ googleProvider.setCustomParameters({
 
 /**
  * Modern Login Function
- * Uses Pop-up for a better "vibe" and reliability across different domains
  */
 export const loginWithGoogle = async () => {
   try {
-    // Ensure the user stays logged in even after closing the tab
     await setPersistence(auth, browserLocalPersistence);
-    
     const result = await signInWithPopup(auth, googleProvider);
     
-    // Domain Lock: Only allow Atos emails
+    // Domain Lock: Only allow Atos corporate accounts
     if (!result.user.email?.endsWith('@atos.net') && !result.user.email?.endsWith('@eviden.com')) {
       await auth.signOut();
       throw new Error("Access restricted to Atos corporate accounts.");
