@@ -194,9 +194,11 @@ export const demoService = {
     const email = firebaseUser.email.toLowerCase();
     console.log('Auth Status: [Logged In], Email:', email);
 
-    // Identity Settling: Wait for token propagation
-    console.log('Identity Settling: Waiting 500ms...');
-    await new Promise(resolve => setTimeout(resolve, 500));
+    // Force a fresh ID token so Firestore security rules see the authenticated
+    // identity immediately. This replaces the old 500ms sleep and is robust
+    // against token-propagation delays without any arbitrary wait.
+    console.log('Identity Settling: Refreshing ID token...');
+    await firebaseUser.getIdToken(/* forceRefresh */ true);
 
     // Domain Lock: Only allow @atos.net or @eviden.com
     if (!email.endsWith('@atos.net') && !email.endsWith('@eviden.com')) {
@@ -238,7 +240,8 @@ export const demoService = {
       email: email,
       role: resolvedRole,
       lastActive: Date.now(),
-      displayName: firebaseUser.displayName || ''
+      displayName: firebaseUser.displayName || '',
+      photoURL: firebaseUser.photoURL || ''
     };
 
     // Now check/create the user document
@@ -292,7 +295,8 @@ export const demoService = {
       lastActive: data.lastActive,
       firstName: data.firstName,
       lastName: data.lastName,
-      displayName: data.displayName
+      displayName: data.displayName,
+      photoURL: data.photoURL || firebaseUser.photoURL || ''
     };
   },
 
@@ -312,7 +316,8 @@ export const demoService = {
           lastActive: data.lastActive,
           firstName: data.firstName,
           lastName: data.lastName,
-          displayName: data.displayName
+          displayName: data.displayName,
+          photoURL: data.photoURL || ''
         });
       } else {
         callback(null);
@@ -385,21 +390,23 @@ export const demoService = {
   },
 
   addUser: async (email: string, role: 'admin' | 'user') => {
+    // Always normalize to lowercase so the stored value matches the login query.
+    const normalizedEmail = email.toLowerCase().trim();
     try {
       // Check if user already exists in Authorized_Users
-      const authDocRef = doc(db, 'Authorized_Users', email);
+      const authDocRef = doc(db, 'Authorized_Users', normalizedEmail);
       const authDoc = await getDoc(authDocRef);
       if (authDoc.exists()) {
         throw new Error('User with this email is already authorized.');
       }
 
       await setDoc(authDocRef, {
-        email,
+        email: normalizedEmail,
         role,
         addedAt: Date.now()
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `Authorized_Users/${email}`);
+      handleFirestoreError(error, OperationType.WRITE, `Authorized_Users/${normalizedEmail}`);
     }
   },
 

@@ -42,6 +42,7 @@ export interface User {
   firstName?: string;
   lastName?: string;
   displayName?: string;
+  photoURL?: string;
 }
 
 export interface Lead {
