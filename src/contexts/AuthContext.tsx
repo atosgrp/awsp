@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsAuthorizing(true);
       
       if (firebaseUser) {
-        const email = firebaseUser.email || '';
+        const email = (firebaseUser.email || '').toLowerCase();
         const isAutoEnrollDomain = email.endsWith('@atos.net') || email.endsWith('@eviden.com');
 
         try {
