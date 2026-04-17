@@ -63,7 +63,7 @@ async function runIngestion() {
       const docsSnap = await getDocs(collection(db, 'Next26_Knowledge'));
       docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
     } catch (contextErr) {
-      console.warn('⚠️  Could not read Next26_Knowledge (non-fatal):', contextErr);
+      console.warn('⚠️  Could not read Next26_Knowledge (non-fatal — check Firestore permissions or collection existence):', contextErr);
     }
 
     // 2. Fetch live updates using Gemini Search
