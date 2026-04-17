@@ -383,6 +383,44 @@ async function startServer() {
         max: 100,
     });
 
+    // Returns Firebase Web SDK configuration from server-side environment variables.
+    // No authentication required — Firebase Web SDK config is public-facing by design.
+    // This endpoint allows the client to fetch config at runtime instead of requiring
+    // build-time injection via VITE_* variables embedded in the bundle.
+    app.get('/api/config', (req, res) => {
+        const requiredVars = [
+            'VITE_FIREBASE_API_KEY',
+            'VITE_FIREBASE_AUTH_DOMAIN',
+            'VITE_FIREBASE_PROJECT_ID',
+            'VITE_FIREBASE_STORAGE_BUCKET',
+            'VITE_FIREBASE_MESSAGING_SENDER_ID',
+            'VITE_FIREBASE_APP_ID',
+        ];
+        const missing = requiredVars.filter((v) => !process.env[v]);
+        if (missing.length > 0 || !process.env.FIREBASE_DATABASE_ID) {
+            const missingList = [
+                ...missing,
+                ...(!process.env.FIREBASE_DATABASE_ID ? ['FIREBASE_DATABASE_ID'] : []),
+            ];
+            console.error('❌ /api/config: missing environment variables:', missingList.join(', '));
+            return res.status(500).json({
+                error: 'Server configuration incomplete. Missing environment variables: ' + missingList.join(', '),
+            });
+        }
+        res.json({
+            firebaseConfig: {
+                apiKey: process.env.VITE_FIREBASE_API_KEY,
+                authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN,
+                projectId: process.env.VITE_FIREBASE_PROJECT_ID,
+                storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
+                messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+                appId: process.env.VITE_FIREBASE_APP_ID,
+                measurementId: process.env.VITE_FIREBASE_MEASUREMENT_ID, // optional
+            },
+            firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID,
+        });
+    });
+
     app.get('/api/health', (req, res) => {
         const health: Record<string, unknown> = {
             status: 'ok',

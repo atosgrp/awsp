@@ -1,5 +1,6 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, FirebaseApp } from 'firebase/app';
 import { 
+  Auth,
   getAuth, 
   GoogleAuthProvider, 
   signInWithPopup, 
@@ -10,6 +11,7 @@ import {
   User as FirebaseUser
 } from 'firebase/auth';
 import { 
+  Firestore,
   getFirestore, 
   doc, 
   getDoc, 
@@ -26,6 +28,7 @@ import {
   writeBatch 
 } from 'firebase/firestore';
 import { 
+  FirebaseStorage,
   getStorage, 
   ref, 
   uploadBytes, 
@@ -33,68 +36,65 @@ import {
   deleteObject 
 } from 'firebase/storage';
 
-// --- Firebase Config ---
-// In production (Cloud Run), all values are injected as environment variables
-// at deploy time — there are no hardcoded fallbacks.
-// In development, missing variables produce a console warning instead of a
-// hard crash so that `npm run dev` works without a fully configured .env file.
-// Firebase operations will fail later if a variable is actually needed, but
-// the page will load and developers see clear warnings in the console.
+// --- Firebase Runtime Initialization ---
+// Firebase is no longer configured at build time via VITE_* environment variables.
+// Instead, the client fetches the configuration from /api/config at runtime.
+// This keeps all secrets secure in Cloud Run's server-side environment variables
+// and eliminates the need to embed them in Docker images or the built bundle.
 
-function requireEnv(key: string): string {
-  // Vite replaces import.meta.env.* at build time but does not allow dynamic
-  // string-key access via the typed ImportMetaEnv interface.  The cast to
-  // Record<string, string | undefined> is intentional so we can centralise
-  // the validation in a single helper instead of repeating it per-key.
-  const value = (import.meta.env as Record<string, string | undefined>)[key];
-  if (!value) {
-    if (import.meta.env.DEV) {
-      // Development mode: warn but allow the app to continue loading.
-      // Variables will be provided by Cloud Run in production.
-      console.warn(
-        `⚠️  Development mode: environment variable "${key}" is not set. ` +
-        `Firebase operations that depend on this value will fail. ` +
-        `Copy .env.example to .env and fill in the value to test Firebase locally.`,
-      );
-      return '';
-    }
-    // Production mode: fail immediately so bad deployments are caught early.
+let _app: FirebaseApp = null!;
+
+// Exported module-level references — set by initializeFirebase() before the
+// React app renders.  They are safe to use synchronously in services/components
+// because main.tsx awaits initializeFirebase() before mounting the tree.
+export let auth: Auth = null!;
+export let db: Firestore = null!;
+export let storage: FirebaseStorage = null!;
+export let googleProvider: GoogleAuthProvider = null!;
+
+let _initialized = false;
+
+/**
+ * Fetch Firebase Web SDK configuration from the backend and initialise all
+ * Firebase services.  Must be awaited in main.tsx before the React tree mounts.
+ */
+export async function initializeFirebase(): Promise<void> {
+  if (_initialized) return;
+
+  const response = await fetch('/api/config');
+  if (!response.ok) {
+    throw new Error(`Failed to fetch Firebase config from server: ${response.status} ${response.statusText}`);
+  }
+
+  const { firebaseConfig, firestoreDatabaseId } = await response.json();
+
+  if (!firebaseConfig?.apiKey || !firestoreDatabaseId) {
     throw new Error(
-      `Missing required environment variable: ${key}. ` +
-      `Ensure it is set in the Cloud Run service configuration before deploying.`,
+      'Invalid Firebase configuration received from /api/config. ' +
+      'Ensure VITE_FIREBASE_* and FIREBASE_DATABASE_ID are set in the Cloud Run environment.',
     );
   }
-  return value;
+
+  _app = initializeApp(firebaseConfig);
+  auth = getAuth(_app);
+  db = getFirestore(_app, firestoreDatabaseId);
+  storage = getStorage(_app);
+  googleProvider = new GoogleAuthProvider();
+
+  googleProvider.setCustomParameters({
+    prompt: 'select_account',
+  });
+
+  // Clear the token cache whenever auth state changes (sign-out or user switch).
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      _cachedToken = null;
+      _tokenExpiresAt = 0;
+    }
+  });
+
+  _initialized = true;
 }
-
-const firestoreDatabaseId = requireEnv('VITE_FIREBASE_DATABASE_ID');
-
-// VITE_FIREBASE_AUTH_DOMAIN selects the OAuth redirect origin.
-// Use the web.app hosting domain (not the .firebaseapp.com domain) to avoid
-// cross-origin popup failures (auth/error-code:-47).
-const authDomain = requireEnv('VITE_FIREBASE_AUTH_DOMAIN');
-
-const firebaseConfig = {
-  apiKey: requireEnv('VITE_FIREBASE_API_KEY'),
-  authDomain,
-  projectId: requireEnv('VITE_FIREBASE_PROJECT_ID'),
-  storageBucket: requireEnv('VITE_FIREBASE_STORAGE_BUCKET'),
-  messagingSenderId: requireEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
-  appId: requireEnv('VITE_FIREBASE_APP_ID'),
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID, // optional
-};
-
-const app = initializeApp(firebaseConfig);
-
-// Initialize Services
-export const auth = getAuth(app);
-export const db = getFirestore(app, firestoreDatabaseId); // Targets the named Firestore DB
-export const storage = getStorage(app);
-export const googleProvider = new GoogleAuthProvider();
-
-googleProvider.setCustomParameters({
-  prompt: 'select_account'
-});
 
 // Authentication Helpers
 // This helper only performs the sign-in handshake — it does NOT enforce domain
@@ -111,14 +111,6 @@ export const loginWithGoogle = async () => {
 let _cachedToken: string | null = null;
 let _tokenExpiresAt = 0;
 const TOKEN_VALIDITY_BUFFER_MS = 60_000; // Refresh if fewer than 60 seconds remain
-
-// Clear the token cache whenever auth state changes (sign-out or user switch)
-onAuthStateChanged(auth, (user) => {
-  if (!user) {
-    _cachedToken = null;
-    _tokenExpiresAt = 0;
-  }
-});
 
 export const getIdToken = async () => {
   const user = auth.currentUser;
@@ -159,4 +151,3 @@ export {
   deleteObject
 };
 export type { FirebaseUser };
-export default app;
