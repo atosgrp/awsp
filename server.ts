@@ -51,7 +51,7 @@ const ai = genkit({
 });
 
 // GoogleGenAI instance for embeddings and direct generation.
-// text-embedding-004 is available on the default v1beta endpoint.
+// text-embedding-latest is available on the default v1beta endpoint.
 const genkitAI = new GoogleGenAI({ apiKey });
 
 // --- 2. Initialize Firebase Admin once at startup ---
@@ -99,7 +99,7 @@ const MAX_CONTEXT_CHARS = 7500;
 // Embedding model — must match the EMBEDDING_MODEL constant in the worker scripts.
 // Use the plain model name (no 'googleai/' prefix) because we call the
 // GoogleGenAI SDK directly rather than routing through Genkit.
-const EMBEDDING_MODEL = 'text-embedding-004';
+const EMBEDDING_MODEL = 'text-embedding-latest';
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
 const atosGoNextFlow = ai.defineFlow(
@@ -277,7 +277,7 @@ async function startServer() {
 
         try {
             const result = await genkitAI.models.embedContent({
-                model: 'text-embedding-004',
+                model: 'text-embedding-latest',
                 contents: [{ role: 'user', parts: [{ text }] }],
             });
             const embedding = result.embeddings[0].values;

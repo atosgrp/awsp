@@ -47,7 +47,7 @@ const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
 const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 
 // Embedding model used both here and in server.ts — they MUST match.
-const EMBEDDING_MODEL = 'text-embedding-004';
+const EMBEDDING_MODEL = 'text-embedding-latest';
 
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
