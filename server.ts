@@ -635,7 +635,7 @@ async function startServer() {
     app.post('/api/auth/provision-user', limiter, authenticate, async (req: any, res) => {
         const { uid, email, name: displayName, picture: photoURL } = req.user;
 
-        const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes(email ?? '');
+        const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((email ?? '').toLowerCase());
 
         // 1. Check Authorized_Users whitelist using Admin SDK (bypasses all
         //    Firestore rules — no permission-denied risk here).
@@ -727,7 +727,7 @@ async function startServer() {
         // Verify that the caller is an admin.  Check the custom claim first
         // (fast path); fall back to Firestore for sessions established before
         // the custom-claim migration.
-        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes(req.user.email ?? '');
+        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
         const callerHasAdminClaim = req.user.role === 'admin';
 
         if (!callerIsBootstrapAdmin && !callerHasAdminClaim) {
