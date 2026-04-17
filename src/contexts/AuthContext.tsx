@@ -102,7 +102,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async () => {
-    await demoService.loginWithGoogle();
+    try {
+      await demoService.loginWithGoogle();
+    } catch (error: any) {
+      // loginWithGoogle already suppresses auth/error-code:-47 (USER_SIGNED_OUT) internally.
+      // Guard here too so any variant of Firebase internal error codes never surface as a
+      // misleading toast — onAuthStateChanged is the authoritative source of auth state.
+      if (error?.code === 'auth/error-code:-47') {
+        console.warn('[AuthContext] Suppressing auth/error-code:-47; auth state resolved by onAuthStateChanged.');
+        return;
+      }
+      throw error;
+    }
   };
 
   const logout = async () => {

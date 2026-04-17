@@ -43,8 +43,8 @@ const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
 // the default v1beta endpoint returns 404 for this model, so we pin to v1.
 const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY, httpOptions: { apiVersion: 'v1' } });
 
-// Embedding model — must match the model used in server.ts (text-embedding-004).
-const EMBEDDING_MODEL = 'text-embedding-004';
+// Embedding model — must match the model used in server.ts (text-embedding-latest).
+const EMBEDDING_MODEL = 'text-embedding-latest';
 
 const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
 

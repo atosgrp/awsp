@@ -100,6 +100,7 @@ const MAX_CONTEXT_CHARS = 7500;
 // Embedding model — must match the EMBEDDING_MODEL constant in the worker scripts.
 // Use the plain model name (no 'googleai/' prefix) because we call the
 // GoogleGenAI SDK directly rather than routing through Genkit.
+// text-embedding-004 requires the v1 API endpoint (pinned above via httpOptions).
 const EMBEDDING_MODEL = 'text-embedding-004';
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
@@ -179,7 +180,6 @@ const atosGoNextFlow = ai.defineFlow(
 // --- RSS-based Ingestion (runs in-process, called by /api/internal/trigger-ingest) ---
 const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
 const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
-const INGESTION_EMBEDDING_MODEL = 'text-embedding-004';
 
 async function runIngestion(): Promise<void> {
     console.log('🔄 Starting RSS ingestion...');
@@ -294,7 +294,7 @@ async function runIngestion(): Promise<void> {
         try {
             const fullText = `${item.title} ${enriched.summary} ${enriched.atos_strategic_value}`;
             const embedResult = await genkitAI.models.embedContent({
-                model: INGESTION_EMBEDDING_MODEL,
+                model: EMBEDDING_MODEL,
                 contents: [{ role: 'user', parts: [{ text: fullText }] }],
             });
             embedding = embedResult.embeddings[0].values;
@@ -475,7 +475,7 @@ async function startServer() {
 
         try {
             const result = await genkitAI.models.embedContent({
-                model: 'text-embedding-004',
+                model: EMBEDDING_MODEL,
                 contents: [{ role: 'user', parts: [{ text }] }],
             });
             const embedding = result.embeddings[0].values;

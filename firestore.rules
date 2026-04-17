@@ -57,7 +57,14 @@ service cloud.firestore {
     // ===============================================================
 
     match /Authorized_Users/{email} {
-      allow read, write: if isAdmin();
+      // Admins can read and write all entries.
+      // Authenticated users from an authorized domain can read their own entry so
+      // that processAuthenticatedUser can verify whitelist membership without
+      // needing elevated privileges.  The query in demoService always filters by
+      // where('email', '==', request.auth.token.email), so only the user's own
+      // document is ever returned.
+      allow read: if isAdmin() || (isAuthorizedDomain() && resource.data.email == request.auth.token.email);
+      allow write: if isAdmin();
     }
 
     match /users/{userId} {
