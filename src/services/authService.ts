@@ -66,10 +66,17 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
   }
 
   // Force-refresh the ID token so the server receives a current credential.
-  // Unlike the old code, a failure here throws immediately — we must not
-  // silently proceed with a potentially stale token.
+  // A failure here throws immediately — we must not silently proceed with a
+  // potentially stale token, as the provision endpoint needs a valid credential.
   console.log('Identity Settling: Refreshing ID token...');
-  const idToken: string = await firebaseUser.getIdToken(/* forceRefresh */ true);
+  let idToken: string;
+  try {
+    idToken = await firebaseUser.getIdToken(/* forceRefresh */ true);
+  } catch (tokenError: any) {
+    throw new Error(
+      `Failed to refresh authentication token: ${tokenError?.message ?? tokenError}. Please try signing in again.`,
+    );
+  }
 
   // Provision the user entirely server-side: whitelist check, users/{uid}
   // create/update, and custom claim assignment all happen atomically via the

@@ -70,7 +70,7 @@ export async function getAllUsers(): Promise<User[]> {
 
 export async function updateUserRole(userId: string, role: 'admin' | 'user'): Promise<void> {
   const token = await getIdToken();
-  if (!token) throw new Error('Not authenticated');
+  if (!token) throw new Error('Failed to retrieve authentication token. Please log out and log back in.');
   const res = await fetch('/api/auth/set-user-role', {
     method: 'POST',
     headers: {
