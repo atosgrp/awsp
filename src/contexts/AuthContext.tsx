@@ -23,27 +23,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let userUnsubscribe: (() => void) | null = null;
-    let redirectCheckPromise: Promise<void>;
-
-    const checkRedirect = async () => {
-      try {
-        setIsAuthorizing(true);
-        const redirectUser = await demoService.handleLoginRedirect();
-        if (redirectUser) {
-          setUser(redirectUser);
-        }
-      } catch (error: any) {
-        console.error('Redirect check failed:', error);
-      } finally {
-        setIsAuthorizing(false);
-        setLoading(false);
-      }
-    };
-
-    redirectCheckPromise = checkRedirect();
 
     const authUnsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      await redirectCheckPromise;
       setIsAuthorizing(true);
       
       if (firebaseUser) {
@@ -62,16 +43,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           });
           setAccessDenied(null);
         } catch (error: any) {
-          console.error('Auth check failed, checking auto-enroll:', error);
+          console.error('Auth processing failed:', error);
           
-          // processAuthenticatedUser explicitly signs the user out and sets an
-          // UNAUTHORIZED message when the account is rejected.  In that case we
-          // must NOT attempt auto-enroll — the sign-out will trigger a second
-          // onAuthStateChanged(null) that clears the user anyway, and trying to
-          // set a user here first produces the "login loop" symptom.
+          // processAuthenticatedUser explicitly signs the user out and throws an
+          // UNAUTHORIZED error when the account is rejected. In that case we must
+          // NOT attempt auto-enroll — the sign-out will trigger a second
+          // onAuthStateChanged(null) that clears the user anyway.
           const isUnauthorized = typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
 
           if (isAutoEnrollDomain && !isUnauthorized) {
+            // Firestore read failed but domain is valid — allow access with basic profile.
             setUser({
               id: firebaseUser.uid,
               email: email,
@@ -102,18 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async () => {
-    try {
-      await demoService.loginWithGoogle();
-    } catch (error: any) {
-      // loginWithGoogle already suppresses auth/error-code:-47 (USER_SIGNED_OUT) internally.
-      // Guard here too so any variant of Firebase internal error codes never surface as a
-      // misleading toast — onAuthStateChanged is the authoritative source of auth state.
-      if (error?.code === 'auth/error-code:-47') {
-        console.warn('[AuthContext] Suppressing auth/error-code:-47; auth state resolved by onAuthStateChanged.');
-        return;
-      }
-      throw error;
-    }
+    await demoService.loginWithGoogle();
   };
 
   const logout = async () => {
