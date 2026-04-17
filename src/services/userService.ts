@@ -15,6 +15,7 @@ import {
   collection,
   getDocs,
   deleteDoc,
+  getIdToken,
 } from '../lib/firebase';
 import { OperationType, handleFirestoreError } from '../lib/firestoreError';
 
@@ -68,10 +69,23 @@ export async function getAllUsers(): Promise<User[]> {
 }
 
 export async function updateUserRole(userId: string, role: 'admin' | 'user'): Promise<void> {
-  try {
-    await setDoc(doc(db, 'users', userId), { role }, { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${userId}`);
+  const token = await getIdToken();
+  if (!token) throw new Error('Failed to retrieve authentication token. Please log out and log back in.');
+  const res = await fetch('/api/auth/set-user-role', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ userId, role }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { error?: string };
+    handleFirestoreError(
+      new Error(body?.error ?? `Failed to update role (HTTP ${res.status})`),
+      OperationType.UPDATE,
+      `users/${userId}`,
+    );
   }
 }
 

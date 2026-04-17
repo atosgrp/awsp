@@ -29,16 +29,20 @@ service cloud.firestore {
       return isAuthenticated() && (request.auth.token.email.matches('.*@atos\\.net$') || request.auth.token.email.matches('.*@eviden\\.com$'));
     }
 
-    // isVerifiedUser checks that the users/{uid} document already exists.
-    // The race condition where a brand-new user document hasn't been committed
-    // yet is resolved in the service layer: authService.processAuthenticatedUser
-    // calls firebaseUser.getIdToken(true) to obtain a fresh token *before* any
-    // Firestore read/write, and only returns after the setDoc + confirming getDoc
-    // have both succeeded. By the time the client touches any other collection,
-    // the document is guaranteed to be present and the token is guaranteed to be
-    // current, so exists() here will reliably return true.
+    // isVerifiedUser — primary check uses the `verified` custom JWT claim set
+    // by the server-side /api/auth/provision-user endpoint (Admin SDK, no
+    // token-propagation race).
+    //
+    // Migration fallback: also accepts sessions established before the custom-
+    // claim deploy by checking whether users/{uid} already exists.  Remove the
+    // exists() branch once all active users have re-authenticated at least once
+    // after the deploy.
     function isVerifiedUser() {
-      return isAuthorizedDomain() && (isBootstrapAdmin() || exists(/databases/$(database)/documents/users/$(request.auth.uid)));
+      return isAuthorizedDomain() && (
+        isBootstrapAdmin() ||
+        request.auth.token.verified == true ||
+        exists(/databases/$(database)/documents/users/$(request.auth.uid))
+      );
     }
 
     function isBootstrapAdmin() {
@@ -48,8 +52,15 @@ service cloud.firestore {
       );
     }
 
+    // isAdmin — primary check uses the `role` custom JWT claim.
+    //
+    // Migration fallback: for sessions that predate the custom-claim deploy,
+    // fall back to a Firestore get() to read the role from the document.
+    // Remove the get() branch once all active users have re-authenticated.
     function isAdmin() {
-      return isBootstrapAdmin() || (isVerifiedUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      return isBootstrapAdmin() ||
+        request.auth.token.role == 'admin' ||
+        (isVerifiedUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
     }
 
     // ===============================================================
@@ -58,17 +69,12 @@ service cloud.firestore {
 
     match /Authorized_Users/{email} {
       // Admins can read and write all entries.
-      // Any authenticated user from an authorized domain can read entries so that
-      // processAuthenticatedUser can verify whitelist membership.  The query in
-      // authService always filters by where('email', '==', email), so only the
-      // caller's own entry is ever returned in practice.
-      // The previous `resource.data.email == request.auth.token.email` guard was
-      // removed because it created a race condition for new users: the token claim
-      // may not yet be fully propagated when the rule is evaluated, causing an
-      // unintended permission-denied that was silently treated as "not whitelisted".
-      // Security is maintained by isAuthorizedDomain() (domain restriction) and
-      // by the client-side query filter (email equality).
-      allow read: if isAdmin() || isAuthorizedDomain();
+      // The self-read rule below exists for backward compatibility during the
+      // migration window: new sessions use the server-side /api/auth/provision-user
+      // endpoint (which reads Authorized_Users via the Admin SDK without needing
+      // client-side access), but any client code that still reads the whitelist
+      // directly is permitted to read its own entry only.
+      allow read: if isAdmin() || (isAuthorizedDomain() && resource.data.email == request.auth.token.email);
       allow write: if isAdmin();
     }
 

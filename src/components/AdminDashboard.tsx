@@ -88,9 +88,6 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [isIntelIngesting, setIsIntelIngesting] = useState(false);
 
   useEffect(() => {
-    let retryCount = 0;
-    const maxRetries = 3;
-
     const fetchData = async () => {
       try {
         const [demosData, runsData] = await Promise.all([
@@ -101,12 +98,6 @@ export default function AdminDashboard({ user }: { user: User }) {
         setRuns(runsData);
       } catch (error) {
         console.error('Dashboard fetch error:', error);
-        // If it's a permission error, it might be due to Firestore propagation delay
-        if (error instanceof Error && error.message.includes('permission') && retryCount < maxRetries) {
-          retryCount++;
-          console.log(`Retrying dashboard fetch (${retryCount}/${maxRetries})...`);
-          setTimeout(fetchData, 1000 * retryCount);
-        }
       }
     };
     fetchData();
