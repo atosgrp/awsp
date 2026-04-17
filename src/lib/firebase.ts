@@ -3,8 +3,6 @@ import {
   getAuth, 
   GoogleAuthProvider, 
   signInWithPopup, 
-  signInWithRedirect,
-  getRedirectResult,
   setPersistence, 
   browserLocalPersistence,
   signOut,
@@ -52,11 +50,12 @@ if (!import.meta.env.VITE_FIREBASE_DATABASE_ID) {
 }
 
 // VITE_FIREBASE_AUTH_DOMAIN selects the OAuth redirect origin.
-// Set it to "supple-century-492713-e9.web.app" for production deployments
-// and leave it unset (or set to the .firebaseapp.com domain) for local dev.
+// Default to the web.app hosting domain to avoid cross-origin popup failures
+// (auth/error-code:-47) that occur when authDomain differs from the app's
+// actual origin. Override via the env var if you need a different domain.
 const authDomain =
   import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
-  "supple-century-492713-e9.firebaseapp.com";
+  "supple-century-492713-e9.web.app";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
@@ -82,65 +81,13 @@ googleProvider.setCustomParameters({
 
 // Authentication Helpers
 export const loginWithGoogle = async () => {
-  try {
-    await setPersistence(auth, browserLocalPersistence);
-    const result = await signInWithPopup(auth, googleProvider);
-    if (!result.user.email?.endsWith('@atos.net') && !result.user.email?.endsWith('@eviden.com')) {
-      await auth.signOut();
-      throw new Error("Access restricted to Atos corporate accounts.");
-    }
-    return result.user;
-  } catch (error: any) {
-    // Firebase occasionally throws auth/error-code:-47 (USER_SIGNED_OUT) even
-    // when the popup sign-in actually completed successfully.  This is a timing
-    // issue: signInWithPopup rejects before onAuthStateChanged fires, so
-    // auth.currentUser may still be null at this point even though Firebase is
-    // about to propagate the new user.
-    //
-    // Strategy: wait for the auth state to be fully initialised (authStateReady),
-    // then check auth.currentUser.  If the user is present, the sign-in succeeded
-    // despite the internal error — apply the domain check and return normally.
-    // If still null, return null silently instead of throwing so the caller never
-    // sees a misleading "temporary issue" toast; the onAuthStateChanged listener
-    // in AuthContext will determine the final outcome.
-    if (error?.code === 'auth/error-code:-47') {
-      console.warn('[loginWithGoogle] auth/error-code:-47 caught; awaiting authStateReady to confirm outcome.');
-      try {
-        await auth.authStateReady();
-      } catch (e) {
-        console.warn('[loginWithGoogle] authStateReady() failed (unexpected):', e);
-      }
-      const currentUser = auth.currentUser;
-      if (currentUser) {
-        if (!currentUser.email?.endsWith('@atos.net') && !currentUser.email?.endsWith('@eviden.com')) {
-          await auth.signOut();
-          throw new Error("Access restricted to Atos corporate accounts.");
-        }
-        console.warn('[loginWithGoogle] User authenticated after authStateReady; proceeding:', currentUser.email);
-        return currentUser;
-      }
-      // Auth is settled with no user — return null so the login page stays
-      // visible and the user can retry without a confusing error toast.
-      console.warn('[loginWithGoogle] No user after authStateReady; suppressing error, deferring to onAuthStateChanged.');
-      return null;
-    }
-    console.error("Firebase Login Error:", error.message);
-    throw error;
+  await setPersistence(auth, browserLocalPersistence);
+  const result = await signInWithPopup(auth, googleProvider);
+  if (!result.user.email?.endsWith('@atos.net') && !result.user.email?.endsWith('@eviden.com')) {
+    await auth.signOut();
+    throw new Error("Access restricted to Atos corporate accounts.");
   }
-};
-
-export const handleRedirectResult = async () => {
-  try {
-    const result = await getRedirectResult(auth);
-    return result;
-  } catch (error: any) {
-    // getRedirectResult can throw internal Firebase errors (e.g. auth/error-code:-47)
-    // when there is no valid redirect result to process (e.g. after a popup-based
-    // sign-in).  Treat any error here as "no redirect result" so we never corrupt
-    // the auth state or block the subsequent popup sign-in flow.
-    console.warn('Redirect result check failed (no redirect to process):', error?.code ?? error);
-    return null;
-  }
+  return result.user;
 };
 
 let _cachedToken: string | null = null;
@@ -173,8 +120,6 @@ export const getIdToken = async () => {
 // Re-export standard Firestore/Auth functions used by components
 export { 
   signInWithPopup, 
-  signInWithRedirect,
-  getRedirectResult,
   signOut, 
   onAuthStateChanged, 
   doc, 

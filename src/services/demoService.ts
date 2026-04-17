@@ -1,5 +1,5 @@
 import { Demo, User, DemoRun } from '../types';
-import { auth, db, googleProvider, loginWithGoogle, handleRedirectResult, signOut, doc, getDoc, setDoc, collection, getDocs, query, where, addDoc, deleteDoc, onSnapshot } from '../lib/firebase';
+import { auth, db, googleProvider, loginWithGoogle, signOut, doc, getDoc, setDoc, collection, getDocs, query, where, addDoc, deleteDoc, onSnapshot } from '../lib/firebase';
 import { orderBy } from 'firebase/firestore';
 
 const STORAGE_KEY = 'demo_station_data';
@@ -171,20 +171,8 @@ export const demoService = {
   
   // Firebase Auth Methods
   loginWithGoogle: async (): Promise<void> => {
-    console.log('Initiating Google login redirect...');
+    console.log('Initiating Google login...');
     await loginWithGoogle();
-  },
-
-  handleLoginRedirect: async (): Promise<User | null> => {
-    console.log('Checking for login redirect result...');
-    const result = await handleRedirectResult();
-    if (!result) {
-      console.log('No redirect result found.');
-      return null;
-    }
-    
-    const firebaseUser = result.user;
-    return await demoService.processAuthenticatedUser(firebaseUser);
   },
 
   processAuthenticatedUser: async (firebaseUser: any): Promise<User> => {
@@ -228,8 +216,10 @@ export const demoService = {
         authDoc = authSnap.docs[0];
       }
     } catch (e) {
-      console.warn('Whitelist Status: [Error] - Could not fetch auth doc:', e);
-      handleFirestoreError(e, OperationType.LIST, 'Authorized_Users');
+      // A Firestore permission-denied error here means the token may not yet be
+      // fully propagated. Treat as "not found" so the unauthorized check below
+      // can produce the correct UNAUTHORIZED error rather than a confusing one.
+      console.warn('Whitelist Status: [Error] - Could not fetch Authorized_Users doc, treating as not found:', e);
     }
 
     if (!authDoc && !isBootstrapAdmin) {
