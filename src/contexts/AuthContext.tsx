@@ -53,6 +53,25 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authState, setAuthState] = useState<AuthState>({ status: 'loading' });
+  const [initError, setInitError] = useState<string | null>(null);
+  // Keep a ref so the timeout callback always sees the latest status without
+  // needing to re-register the timer on every state change.
+  const authStateRef = React.useRef(authState);
+  authStateRef.current = authState;
+
+  // Safety net: if Firebase Auth never fires onAuthStateChanged within 10 s,
+  // fall back to the login page instead of showing a blank loading screen.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      if (authStateRef.current.status === 'loading') {
+        console.error('[AuthContext] Firebase initialization timeout — showing login page');
+        setAuthState({ status: 'unauthenticated' });
+      }
+    }, 10000);
+
+    return () => clearTimeout(timeout);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let userUnsubscribe: (() => void) | null = null;
@@ -60,7 +79,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // processAuthenticatedUser() call completes.
     let initialLoadDone = false;
 
-    const authUnsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    let authUnsubscribe: () => void = () => undefined;
+    try {
+      authUnsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       // Always cancel any previous Firestore subscription first.
       if (userUnsubscribe) {
         userUnsubscribe();
@@ -119,6 +140,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     });
+    } catch (err: any) {
+      console.error('[AuthContext] Failed to initialize Firebase Auth listener:', err);
+      setInitError(err?.message ?? String(err));
+      setAuthState({ status: 'unauthenticated' });
+    }
 
     return () => {
       authUnsubscribe();
@@ -136,6 +162,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const user = authState.status === 'authenticated' ? authState.user : null;
+
+  if (initError) {
+    return (
+      <div style={{ padding: '2rem', fontFamily: 'monospace', color: '#b91c1c', background: '#fef2f2', minHeight: '100vh' }}>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '1rem' }}>
+          Authentication initialization error
+        </h1>
+        <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{initError}</pre>
+        <p style={{ marginTop: '1rem', color: '#374151' }}>
+          Check that all required Firebase environment variables are set and that the Firebase project is accessible.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <AuthContext.Provider value={{ authState, user, login, logout }}>
