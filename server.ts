@@ -93,6 +93,10 @@ try {
     throw error;
 }
 
+// Bootstrap admins always have the admin role regardless of Firestore.
+// Must match the list in authService.ts and userService.ts.
+const BOOTSTRAP_ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
+
 // --- In-memory response cache (keyed by prompt hash, 5-minute TTL) ---
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const responseCache = new Map<string, { text: string; expiresAt: number }>();
@@ -610,6 +614,149 @@ async function startServer() {
             res.json({ embedding });
         } catch (error: any) {
             res.status(500).json({ error: error.message || 'Embedding failed' });
+        }
+    });
+
+    // -----------------------------------------------------------------------
+    // /api/auth/provision-user
+    //
+    // Called by the client immediately after Google sign-in to complete user
+    // setup entirely on the server side (Admin SDK bypasses Firestore rules and
+    // is not subject to the token-propagation window that plagues client-side
+    // Firestore writes during sign-in).
+    //
+    // Steps performed atomically from the client's perspective:
+    //  1. Verify the caller's email is in the Authorized_Users whitelist.
+    //  2. Create or update the users/{uid} Firestore document.
+    //  3. Set custom JWT claims { verified: true, role } via setCustomUserClaims.
+    //  4. Return the complete user profile so the client never needs to read
+    //     Firestore during sign-in.
+    // -----------------------------------------------------------------------
+    app.post('/api/auth/provision-user', authenticate, async (req: any, res) => {
+        const { uid, email, name: displayName, picture: photoURL } = req.user;
+
+        const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes(email ?? '');
+
+        // 1. Check Authorized_Users whitelist using Admin SDK (bypasses all
+        //    Firestore rules — no permission-denied risk here).
+        let resolvedRole: 'admin' | 'user' = isBootstrapAdmin ? 'admin' : 'user';
+        if (!isBootstrapAdmin) {
+            try {
+                const authSnap = await db.collection('Authorized_Users')
+                    .where('email', '==', email)
+                    .limit(1)
+                    .get();
+                if (authSnap.empty) {
+                    console.warn(`[provision-user] ${email} not in Authorized_Users`);
+                    return res.status(403).json({
+                        error: 'UNAUTHORIZED: Access Denied. Your account is not on the Atos authorized list.',
+                    });
+                }
+                const authData = authSnap.docs[0].data();
+                resolvedRole = authData?.role === 'admin' ? 'admin' : 'user';
+            } catch (err: any) {
+                console.error('[provision-user] Authorized_Users lookup failed:', err.message);
+                return res.status(500).json({ error: 'Could not verify authorization. Please try again.' });
+            }
+        }
+
+        // 2. Create or update users/{uid} using Admin SDK.
+        const userDocRef = db.collection('users').doc(uid);
+        const now = Date.now();
+        let persistedData: Record<string, unknown>;
+        try {
+            const userDoc = await userDocRef.get();
+            if (!userDoc.exists) {
+                console.log(`[provision-user] Creating new user document for ${email}`);
+                const newUser = {
+                    email,
+                    role: resolvedRole,
+                    uid,
+                    displayName: displayName ?? '',
+                    photoURL: photoURL ?? '',
+                    createdAt: now,
+                    lastActive: now,
+                };
+                await userDocRef.set(newUser);
+                persistedData = newUser;
+            } else {
+                await userDocRef.set({ lastActive: now }, { merge: true });
+                persistedData = { ...userDoc.data(), lastActive: now };
+                // Honour any role already stored in the document (an admin may
+                // have promoted or demoted this user since their last login).
+                if (persistedData.role === 'admin' || persistedData.role === 'user') {
+                    resolvedRole = persistedData.role as 'admin' | 'user';
+                }
+            }
+        } catch (err: any) {
+            console.error('[provision-user] users document write failed:', err.message);
+            return res.status(500).json({ error: 'Could not create user profile. Please try again.' });
+        }
+
+        // 3. Set custom JWT claims so Firestore rules can do pure token checks
+        //    (no exists()/get() round-trips inside rule evaluation).
+        try {
+            await getAuth().setCustomUserClaims(uid, { verified: true, role: resolvedRole });
+            console.log(`[provision-user] Custom claims set for ${email} — role: ${resolvedRole}`);
+        } catch (err: any) {
+            console.error('[provision-user] setCustomUserClaims failed:', err.message);
+            return res.status(500).json({ error: 'Could not finalise user session. Please try again.' });
+        }
+
+        // 4. Return the full user profile to the client.
+        res.json({
+            id: uid,
+            email,
+            role: resolvedRole,
+            lastActive: persistedData.lastActive ?? now,
+            firstName: persistedData.firstName,
+            lastName: persistedData.lastName,
+            displayName: persistedData.displayName ?? displayName ?? '',
+            photoURL: persistedData.photoURL ?? photoURL ?? '',
+        });
+    });
+
+    // -----------------------------------------------------------------------
+    // /api/auth/set-user-role
+    //
+    // Admin-only endpoint that keeps the Firestore document and the JWT custom
+    // claim in sync when an admin promotes or demotes a user.  The client SDK
+    // will pick up the updated claim on the target user's next token refresh.
+    // -----------------------------------------------------------------------
+    app.post('/api/auth/set-user-role', authenticate, async (req: any, res) => {
+        // Verify that the caller is an admin.  Check the custom claim first
+        // (fast path); fall back to Firestore for sessions established before
+        // the custom-claim migration.
+        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes(req.user.email ?? '');
+        const callerHasAdminClaim = req.user.role === 'admin';
+
+        if (!callerIsBootstrapAdmin && !callerHasAdminClaim) {
+            try {
+                const callerDoc = await db.collection('users').doc(req.user.uid).get();
+                if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') {
+                    return res.status(403).json({ error: 'Admin access required' });
+                }
+            } catch {
+                return res.status(403).json({ error: 'Could not verify admin role' });
+            }
+        }
+
+        const { userId, role } = req.body;
+        if (!userId || !['admin', 'user'].includes(role)) {
+            return res.status(400).json({ error: 'userId and role (admin|user) are required' });
+        }
+
+        try {
+            // Update custom claims on the target user's Firebase Auth account.
+            await getAuth().setCustomUserClaims(userId, { verified: true, role });
+            // Persist the role in the Firestore document as the source of truth
+            // and to keep the AdminDashboard user list up to date.
+            await db.collection('users').doc(userId).set({ role }, { merge: true });
+            console.log(`[set-user-role] Role for ${userId} updated to '${role}' by ${req.user.email}`);
+            res.json({ success: true });
+        } catch (err: any) {
+            console.error('[set-user-role] Error:', err.message);
+            res.status(500).json({ error: err.message || 'Failed to update role' });
         }
     });
 

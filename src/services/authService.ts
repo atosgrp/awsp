@@ -2,29 +2,24 @@
  * authService — Google Sign-In flow, session management, and user-document
  * creation / subscription.
  *
- * This is the only place that enforces the @atos.net / @eviden.com domain
- * restriction and the Authorized_Users whitelist.  All other services assume
- * the user has already been authenticated and authorised.
+ * Domain enforcement is performed here as a fast pre-flight check.  All
+ * subsequent provisioning work (whitelist check, users/{uid} document
+ * create/update, custom JWT claim assignment) is handled server-side by the
+ * /api/auth/provision-user endpoint so that every step runs through the
+ * Firebase Admin SDK — bypassing Firestore security rules and eliminating
+ * the token-propagation race that affected client-side Firestore writes
+ * immediately after sign-in.
  */
 
 import { User } from '../types';
 import {
   auth,
-  db,
   loginWithGoogle,
   signOut,
   doc,
-  getDoc,
-  setDoc,
-  collection,
-  getDocs,
-  query,
-  where,
   onSnapshot,
+  db,
 } from '../lib/firebase';
-
-// Bootstrap admins always have the admin role regardless of Firestore.
-const ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
 
 /**
  * Initiate Google OAuth sign-in with local persistence.
@@ -43,17 +38,16 @@ export async function logoutAuth(): Promise<void> {
 
 /**
  * Process a newly authenticated Firebase user:
- *  1. Enforce the @atos.net / @eviden.com domain restriction.
- *  2. Verify the email exists in the Authorized_Users whitelist.
- *  3. Create or update the user's document in the `users` collection.
+ *  1. Enforce the @atos.net / @eviden.com domain restriction (pre-flight).
+ *  2. Force-refresh the ID token — throws on failure so we never proceed
+ *     with a stale credential.
+ *  3. POST to /api/auth/provision-user which (via the Admin SDK) checks the
+ *     Authorized_Users whitelist, creates/updates users/{uid}, and sets the
+ *     { verified: true, role } custom JWT claims atomically.
+ *  4. Force-refresh the token a second time so the client SDK picks up the
+ *     new custom claims immediately, before any Firestore access.
  *
  * Throws an "UNAUTHORIZED:" error (caught by AuthContext) if access is denied.
- *
- * Google best-practice notes:
- *  - `getIdToken(true)` is called once to force-refresh the token so Firestore
- *    security rules see the current identity immediately after sign-in.
- *  - The domain check lives here only — never in the sign-in helper — so the
- *    rule is defined exactly once.
  */
 export async function processAuthenticatedUser(firebaseUser: any): Promise<User> {
   if (!firebaseUser.email) throw new Error('No email found in Google account');
@@ -61,19 +55,8 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
   const email = (firebaseUser.email as string).toLowerCase();
   console.log('Auth Status: [Logged In], Email:', email);
 
-  // Force-refresh the ID token so Firestore rules see the authenticated identity
-  // immediately.  A fresh token also prevents the 500ms propagation race.
-  console.log('Identity Settling: Refreshing ID token...');
-  try {
-    await firebaseUser.getIdToken(/* forceRefresh */ true);
-  } catch (tokenError: any) {
-    console.warn(
-      '[authService] Token refresh failed, proceeding with existing token:',
-      tokenError?.code ?? tokenError,
-    );
-  }
-
-  // Domain lock — @atos.net or @eviden.com only.
+  // Domain lock — @atos.net or @eviden.com only (fast pre-flight; the server
+  // also enforces this via the `authenticate` middleware).
   if (!email.endsWith('@atos.net') && !email.endsWith('@eviden.com')) {
     console.warn('Auth Status: [Logged In], Whitelist Status: [Domain Rejected]');
     await signOut(auth);
@@ -82,97 +65,52 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
     );
   }
 
-  const isBootstrapAdmin = ADMIN_EMAILS.includes(email);
+  // Force-refresh the ID token so the server receives a current credential.
+  // Unlike the old code, a failure here throws immediately — we must not
+  // silently proceed with a potentially stale token.
+  console.log('Identity Settling: Refreshing ID token...');
+  const idToken: string = await firebaseUser.getIdToken(/* forceRefresh */ true);
 
-  // Check the Authorized_Users whitelist.
-  const authQuery = query(collection(db, 'Authorized_Users'), where('email', '==', email));
-  let authDoc: any = null;
+  // Provision the user entirely server-side: whitelist check, users/{uid}
+  // create/update, and custom claim assignment all happen atomically via the
+  // Admin SDK.  No client-side Firestore writes during sign-in means no race.
+  console.log('[authService] Calling /api/auth/provision-user...');
+  const provisionRes = await fetch('/api/auth/provision-user', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+  });
+
+  if (!provisionRes.ok) {
+    const body = await provisionRes.json().catch(() => ({})) as { error?: string };
+    const msg = body?.error ?? `Provision failed (HTTP ${provisionRes.status})`;
+    if (provisionRes.status === 403) {
+      await signOut(auth);
+      throw new Error(msg.startsWith('UNAUTHORIZED:') ? msg : `UNAUTHORIZED: ${msg}`);
+    }
+    throw new Error(msg);
+  }
+
+  const userData = await provisionRes.json() as User;
+  console.log('Login successful. Role:', userData.role);
+
+  // Force a second token refresh so the client SDK loads the custom claims
+  // (verified: true, role: '...') that the server just set.  Without this the
+  // claims are not available until the next automatic refresh (~1 hour later).
   try {
-    const authSnap = await getDocs(authQuery);
-    if (!authSnap.empty) authDoc = authSnap.docs[0];
-  } catch (e) {
-    // A permission-denied error here means the token may not yet have fully
-    // propagated.  Treat as "not found" so the UNAUTHORIZED path below handles it.
+    await firebaseUser.getIdToken(/* forceRefresh */ true);
+  } catch (claimRefreshError: any) {
+    // Non-fatal: the user is already authenticated.  Firestore rules will fall
+    // back to the legacy exists() check during the migration window.
     console.warn(
-      '[authService] Could not fetch Authorized_Users doc, treating as not found:',
-      e,
+      '[authService] Post-provision claim refresh failed (non-fatal):',
+      claimRefreshError?.code ?? claimRefreshError,
     );
   }
 
-  if (!authDoc && !isBootstrapAdmin) {
-    console.warn('Auth Status: [Logged In], Whitelist Status: [Not Found]');
-    await signOut(auth);
-    throw new Error('UNAUTHORIZED: Access Denied. Your account is not on the Atos authorized list.');
-  }
-
-  const authData = authDoc ? (authDoc.data() as any) : null;
-  const resolvedRole: 'admin' | 'user' =
-    authData?.role ?? (isBootstrapAdmin ? 'admin' : 'user');
-
-  // Baseline user built from Firebase auth data — returned as a fallback if
-  // Firestore read/write is temporarily unavailable.
-  const baseUser: User = {
-    id: firebaseUser.uid,
-    email,
-    role: resolvedRole,
-    lastActive: Date.now(),
-    displayName: firebaseUser.displayName ?? '',
-    photoURL: firebaseUser.photoURL ?? '',
-  };
-
-  // Check / create the user document in the `users` collection.
-  const userDocRef = doc(db, 'users', firebaseUser.uid);
-  let userDoc: any;
-  try {
-    userDoc = await getDoc(userDocRef);
-  } catch (e) {
-    console.warn('[authService] Could not read user document, using auth data:', e);
-    return baseUser;
-  }
-
-  if (!userDoc.exists()) {
-    console.log('Whitelist Status: [Found] — Creating new user document.');
-    try {
-      await setDoc(userDocRef, {
-        email,
-        role: resolvedRole,
-        uid: firebaseUser.uid,
-        displayName: firebaseUser.displayName ?? '',
-        photoURL: firebaseUser.photoURL ?? '',
-        createdAt: Date.now(),
-        lastActive: Date.now(),
-      });
-      userDoc = await getDoc(userDocRef);
-    } catch (e) {
-      console.warn('[authService] Could not create user document, using auth data:', e);
-      return baseUser;
-    }
-  } else {
-    console.log('Whitelist Status: [Found] — User document exists.');
-    try {
-      await setDoc(userDocRef, { lastActive: Date.now() }, { merge: true });
-    } catch (e) {
-      console.warn('[authService] Could not update lastActive:', e);
-    }
-  }
-
-  const data = userDoc?.data() as any;
-  if (!data) {
-    console.warn('[authService] User document has no data, using auth data');
-    return baseUser;
-  }
-
-  console.log('Login successful. Role:', data.role);
-  return {
-    id: firebaseUser.uid,
-    email,
-    role: data.role,
-    lastActive: data.lastActive,
-    firstName: data.firstName,
-    lastName: data.lastName,
-    displayName: data.displayName,
-    photoURL: data.photoURL ?? firebaseUser.photoURL ?? '',
-  };
+  return userData;
 }
 
 /**
