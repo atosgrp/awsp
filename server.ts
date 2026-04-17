@@ -94,7 +94,7 @@ try {
 }
 
 // Bootstrap admins always have the admin role regardless of Firestore.
-// Must match the list in authService.ts and userService.ts.
+// Must match the list in userService.ts and firestore.rules (isBootstrapAdmin).
 const BOOTSTRAP_ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
 
 // --- In-memory response cache (keyed by prompt hash, 5-minute TTL) ---
@@ -632,7 +632,7 @@ async function startServer() {
     //  4. Return the complete user profile so the client never needs to read
     //     Firestore during sign-in.
     // -----------------------------------------------------------------------
-    app.post('/api/auth/provision-user', authenticate, limiter, async (req: any, res) => {
+    app.post('/api/auth/provision-user', limiter, authenticate, async (req: any, res) => {
         const { uid, email, name: displayName, picture: photoURL } = req.user;
 
         const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes(email ?? '');
@@ -723,7 +723,7 @@ async function startServer() {
     // claim in sync when an admin promotes or demotes a user.  The client SDK
     // will pick up the updated claim on the target user's next token refresh.
     // -----------------------------------------------------------------------
-    app.post('/api/auth/set-user-role', authenticate, limiter, async (req: any, res) => {
+    app.post('/api/auth/set-user-role', limiter, authenticate, async (req: any, res) => {
         // Verify that the caller is an admin.  Check the custom claim first
         // (fast path); fall back to Firestore for sessions established before
         // the custom-claim migration.
