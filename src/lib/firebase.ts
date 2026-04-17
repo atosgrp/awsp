@@ -120,12 +120,57 @@ export const getIdToken = async () => {
   if (_cachedToken && _tokenExpiresAt - now > TOKEN_VALIDITY_BUFFER_MS) {
     return _cachedToken;
   }
-  const token = await user.getIdToken();
-  // Firebase ID tokens are valid for 1 hour; cache for 55 minutes to stay safe
-  _cachedToken = token;
-  _tokenExpiresAt = now + 55 * 60 * 1000;
-  return token;
+  try {
+    const token = await user.getIdToken();
+    // Firebase ID tokens are valid for 1 hour; cache for 55 minutes to stay safe
+    _cachedToken = token;
+    _tokenExpiresAt = now + 55 * 60 * 1000;
+    return token;
+  } catch (e: any) {
+    // RC4: If the token fetch fails (e.g. signed out in another tab), clear
+    // the cache so the next call forces a fresh request.
+    _cachedToken = null;
+    _tokenExpiresAt = 0;
+    console.warn('[firebase] getIdToken failed — cache cleared:', e?.code ?? e);
+    throw e;
+  }
 };
+
+/**
+ * Verify that the most recently refreshed token is accepted by Firestore.
+ *
+ * After getIdToken(true) the Firebase Auth SDK has a fresh JWT, but there is a
+ * brief propagation window (50-500 ms) during which Firestore security rules
+ * may still reject the request with "permission-denied".  This function reads
+ * the caller's own `users/{uid}` document (rule: isAuthenticated() is enough)
+ * and retries with exponential back-off until the token is accepted.
+ *
+ * A "not-found" result is treated as success — the document may not exist yet
+ * for brand-new users, but the absence of a permission error confirms the token
+ * is live on the backend.
+ */
+export async function waitForTokenPropagation(uid: string, maxRetries = 5): Promise<void> {
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      const userDocRef = doc(db, 'users', uid);
+      await getDoc(userDocRef);
+      console.log(`[firebase] Token propagation confirmed (attempt ${attempt + 1})`);
+      return;
+    } catch (e: any) {
+      if (e?.code === 'permission-denied' || e?.code === 'unauthenticated') {
+        const delayMs = 100 * Math.pow(2, attempt); // 100, 200, 400, 800, 1600 ms
+        console.warn(
+          `[firebase] Token not yet propagated (attempt ${attempt + 1}), retrying in ${delayMs}ms`,
+        );
+        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+      } else {
+        // Unexpected error — surface it immediately.
+        throw e;
+      }
+    }
+  }
+  console.warn('[firebase] Token propagation check exhausted — proceeding anyway');
+}
 
 // Re-export standard Firestore/Auth functions used by components
 export { 
