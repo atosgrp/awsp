@@ -356,7 +356,13 @@ function AccessDenied({ email, onBack }: { email: string, onBack: () => void }) 
           <p className="font-medium text-[#202124] break-all">{email}</p>
         </div>
         <p className="text-[#5F6368] mb-10 leading-relaxed">
-          You are not on the guest list. Please contact your Atos Admin to request access to this platform.
+          Your identity has been verified, but your account is not yet on the access list.
+          <br /><br />
+          Please contact your Atos Admin and share this email address:
+          <br />
+          <strong className="text-[#202124]">{email}</strong>
+          <br /><br />
+          Once approved, you will be able to sign in immediately.
         </p>
         <button
           onClick={onBack}

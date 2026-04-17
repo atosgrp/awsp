@@ -9,10 +9,19 @@
  *   { status: 'unauthenticated' }           — signed out
  *   { status: 'denied'; email: string }     — signed in but not authorised
  *
- * Google best-practice notes:
- *  - The Firestore live subscription is started only AFTER the initial user
- *    document load completes, preventing a race where role data hasn't arrived
- *    yet when the first render fires.
+ * Race-condition mitigations:
+ *  - isMounted flag prevents state updates after the component unmounts.
+ *  - A generation counter ensures that stale async callbacks from a previous
+ *    onAuthStateChanged invocation (e.g. due to a token refresh) are discarded
+ *    before they can overwrite state produced by a newer invocation.  This
+ *    replaces the `initialLoadDone` closure variable which was prone to being
+ *    read before it was set by a concurrent async path (RC5).
+ *  - The 10-second initialisation timeout has been removed.  It caused a
+ *    "flash" of the login page whenever Firebase Auth took longer than 10 s to
+ *    fire onAuthStateChanged, and it could then race with a real auth event
+ *    that arrived just afterwards (RC6).  Firebase Auth settles within a few
+ *    hundred milliseconds for returning users; new users are handled by the
+ *    normal sign-in flow.
  *  - Domain and whitelist enforcement lives exclusively in authService — not
  *    here and not in the sign-in helper.
  */
@@ -54,92 +63,92 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authState, setAuthState] = useState<AuthState>({ status: 'loading' });
   const [initError, setInitError] = useState<string | null>(null);
-  // Keep a ref so the timeout callback always sees the latest status without
-  // needing to re-register the timer on every state change.
-  const authStateRef = React.useRef(authState);
-  authStateRef.current = authState;
-
-  // Safety net: if Firebase Auth never fires onAuthStateChanged within 10 s,
-  // fall back to the login page instead of showing a blank loading screen.
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      if (authStateRef.current.status === 'loading') {
-        console.error('[AuthContext] Firebase initialization timeout — showing login page');
-        setAuthState({ status: 'unauthenticated' });
-      }
-    }, 10000);
-
-    return () => clearTimeout(timeout);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
+    // isMounted prevents state updates after the component tree is torn down.
+    let isMounted = true;
     let userUnsubscribe: (() => void) | null = null;
-    // Guard: ignore Firestore live updates that arrive before the initial
-    // processAuthenticatedUser() call completes.
-    let initialLoadDone = false;
+
+    // Generation counter (RC5): incremented on every onAuthStateChanged event.
+    // Each async callback captures its own generation value; if a newer event
+    // has fired by the time the async work resolves, the callback is a no-op.
+    let generation = 0;
 
     let authUnsubscribe: () => void = () => undefined;
     try {
       authUnsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      // Always cancel any previous Firestore subscription first.
-      if (userUnsubscribe) {
-        userUnsubscribe();
-        userUnsubscribe = null;
-      }
-      initialLoadDone = false;
+        if (!isMounted) return;
 
-      if (!firebaseUser) {
-        initialLoadDone = true;
-        setAuthState({ status: 'unauthenticated' });
-        return;
-      }
+        // Bump generation so any in-flight callback from the previous event
+        // knows it is stale.
+        const myGeneration = ++generation;
 
-      // Transition to loading while we resolve the user document.
-      setAuthState({ status: 'loading' });
+        // Returns true if this callback should be discarded because the
+        // component has unmounted or a newer auth event has superseded it (RC5).
+        const isStale = () => !isMounted || myGeneration !== generation;
 
-      const email = (firebaseUser.email ?? '').toLowerCase();
-      const isAutoEnrollDomain =
-        email.endsWith('@atos.net') || email.endsWith('@eviden.com');
-
-      try {
-        const userData = await processAuthenticatedUser(firebaseUser);
-        initialLoadDone = true;
-        setAuthState({ status: 'authenticated', user: userData });
-
-        // Subscribe to live role / profile updates AFTER the initial load.
-        userUnsubscribe = subscribeToUser(firebaseUser.uid, (updatedData) => {
-          if (!initialLoadDone) return; // ignore pre-load snapshots
-          if (updatedData) {
-            setAuthState({ status: 'authenticated', user: updatedData });
-          }
-        });
-      } catch (error: any) {
-        console.error('[AuthContext] Auth processing failed:', error);
-        initialLoadDone = true;
-
-        const isUnauthorized =
-          typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
-
-        if (isAutoEnrollDomain && !isUnauthorized) {
-          // Firestore read failed but domain is valid — allow access with
-          // a fallback profile so the user isn't locked out by a transient
-          // Firestore error.
-          setAuthState({
-            status: 'authenticated',
-            user: {
-              id: firebaseUser.uid,
-              email,
-              displayName: firebaseUser.displayName ?? 'Atos Colleague',
-              photoURL: firebaseUser.photoURL ?? '',
-              role: 'user',
-            } as User,
-          });
-        } else {
-          setAuthState({ status: 'denied', email });
+        // Cancel any existing Firestore live subscription before starting a
+        // new auth resolution cycle.
+        if (userUnsubscribe) {
+          userUnsubscribe();
+          userUnsubscribe = null;
         }
-      }
-    });
+
+        if (!firebaseUser) {
+          if (isMounted) setAuthState({ status: 'unauthenticated' });
+          return;
+        }
+
+        // Transition to loading while we resolve the user document.
+        if (isMounted) setAuthState({ status: 'loading' });
+
+        const email = (firebaseUser.email ?? '').toLowerCase();
+        const isAutoEnrollDomain =
+          email.endsWith('@atos.net') || email.endsWith('@eviden.com');
+
+        try {
+          const userData = await processAuthenticatedUser(firebaseUser);
+
+          // Discard stale result if a newer auth event has already fired (RC5).
+          if (isStale()) return;
+
+          setAuthState({ status: 'authenticated', user: userData });
+
+          // Subscribe to live role / profile updates AFTER the initial load.
+          userUnsubscribe = subscribeToUser(firebaseUser.uid, (updatedData) => {
+            // Ignore snapshots from a stale subscription generation (RC5).
+            if (isStale()) return;
+            if (updatedData) {
+              setAuthState({ status: 'authenticated', user: updatedData });
+            }
+          });
+        } catch (error: any) {
+          if (isStale()) return;
+
+          console.error('[AuthContext] Auth processing failed:', error);
+
+          const isUnauthorized =
+            typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
+
+          if (isAutoEnrollDomain && !isUnauthorized) {
+            // Firestore read failed but domain is valid — allow access with
+            // a fallback profile so the user isn't locked out by a transient
+            // Firestore error.
+            setAuthState({
+              status: 'authenticated',
+              user: {
+                id: firebaseUser.uid,
+                email,
+                displayName: firebaseUser.displayName ?? 'Atos Colleague',
+                photoURL: firebaseUser.photoURL ?? '',
+                role: 'user',
+              } as User,
+            });
+          } else {
+            setAuthState({ status: 'denied', email });
+          }
+        }
+      });
     } catch (err: any) {
       console.error('[AuthContext] Failed to initialize Firebase Auth listener:', err);
       setInitError(err?.message ?? String(err));
@@ -147,6 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     return () => {
+      isMounted = false;
       authUnsubscribe();
       if (userUnsubscribe) userUnsubscribe();
     };

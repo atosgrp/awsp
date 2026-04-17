@@ -26,7 +26,7 @@ export const BriefingSchema = z.object({
   outreach_icebreaker_text: z.string().max(ICEBREAKER_MAX).default('No icebreaker provided.'),
   url: z.string().max(URL_MAX).optional(),
   urlHash: z.string().max(URL_HASH_MAX).optional(),
-  relevantDocId: z.string().max(RELEVANT_DOC_MAX).optional(),
+  relevantDocId: z.string().max(RELEVANT_DOC_MAX).nullable().optional(),
   timestamp: z.number(),
   sort_key: z.number(),
   published_at: z.string(),
@@ -66,6 +66,10 @@ export function sanitiseBriefing(raw: Record<string, unknown>): BriefingData {
   for (const [field, max] of strLimits) {
     if (typeof truncated[field] === 'string') {
       truncated[field] = (truncated[field] as string).substring(0, max);
+    } else if (truncated[field] === null) {
+      // Normalise null to undefined so optional fields are simply omitted from
+      // Firestore documents rather than stored as null.
+      delete truncated[field];
     }
   }
 

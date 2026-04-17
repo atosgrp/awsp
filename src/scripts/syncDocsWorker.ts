@@ -20,6 +20,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from '../lib/embeddingConfig.js';
 
 dotenv.config();
 
@@ -88,8 +89,8 @@ if (!GEMINI_API_KEY) {
 
 const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 
-// Embedding model — must match EMBEDDING_MODEL in server.ts.
-const EMBEDDING_MODEL = 'text-embedding-latest';
+// EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
+// src/lib/embeddingConfig.ts — single source of truth shared with server.ts.
 
 // Maximum characters of extracted text stored back to Firestore for RAG context.
 const MAX_TEXT_CHARS = 2000;
@@ -101,7 +102,8 @@ const MAX_TEXT_CHARS = 2000;
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
     model: EMBEDDING_MODEL,
-    contents: [{ role: 'user', parts: [{ text }] }],
+    contents: [text],
+    config: { outputDimensionality: EMBEDDING_DIMENSIONS },
   });
   return response.embeddings[0].values;
 }
