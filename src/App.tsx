@@ -16,7 +16,7 @@ import { demoService } from './services/demoService';
 import { User, Demo } from './types';
 import { Toaster, toast } from 'react-hot-toast';
 
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { useAuth } from './contexts/AuthContext';
 
 const INACTIVITY_TIMEOUT = 30 * 60 * 1000; // 30 minutes
 
@@ -505,10 +505,8 @@ function DemoList() {
 export default function App() {
   return (
     <Router>
-      <AuthProvider>
-        <Toaster position="top-right" />
-        <AppContent />
-      </AuthProvider>
+      <Toaster position="top-right" />
+      <AppContent />
     </Router>
   );
 }
