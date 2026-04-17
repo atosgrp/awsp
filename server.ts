@@ -487,7 +487,7 @@ async function startServer() {
 
     // Admin-only: trigger an immediate ingestion run.
     // Runs the ingestion logic inline and returns once it completes (or fails).
-    app.post('/api/internal/trigger-ingest', authenticate, async (req: any, res) => {
+    app.post('/api/internal/trigger-ingest', authenticate, limiter, async (req: any, res) => {
         try {
             // Check that the caller is an admin
             const userDoc = await db.collection('users').doc(req.user.uid).get();

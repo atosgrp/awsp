@@ -13,7 +13,7 @@ import { GoogleGenAI, Type as GeminiType } from "@google/genai";
 import Markdown from 'react-markdown';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import * as mammoth from 'mammoth';
-import { db, writeBatch, doc } from '../lib/firebase';
+import { db, writeBatch, doc, getIdToken } from '../lib/firebase';
 
 const resizeImage = (file: File, maxWidth = 1024, maxHeight = 1024): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -250,7 +250,6 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleTriggerIngest = async () => {
     setIsIntelIngesting(true);
     try {
-      const { getIdToken } = await import('../lib/firebase');
       const token = await getIdToken();
       const response = await fetch('/api/internal/trigger-ingest', {
         method: 'POST',
