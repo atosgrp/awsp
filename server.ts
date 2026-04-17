@@ -13,7 +13,7 @@ import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
 import { GoogleGenAI } from '@google/genai';
 import { XMLParser } from 'fast-xml-parser';
-import { EMBEDDING_MODEL } from './src/lib/embeddingConfig.js';
+import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './src/lib/embeddingConfig.js';
 
 dotenv.config();
 
@@ -53,7 +53,7 @@ const ai = genkit({
 });
 
 // GoogleGenAI instance for embeddings and direct generation.
-// text-embedding-latest is available on the default v1beta endpoint.
+// gemini-embedding-001 is available on the default v1beta endpoint.
 const genkitAI = new GoogleGenAI({ apiKey });
 
 // --- 2. Initialize Firebase Admin once at startup ---
@@ -106,10 +106,10 @@ function getCacheKey(prompt: string): string {
 const MAX_CHARS_PER_CHUNK = 1500;
 const MAX_CONTEXT_CHARS = 7500;
 
-// EMBEDDING_MODEL is imported from src/lib/embeddingConfig.ts — single source
-// of truth shared with syncDocsWorker.ts. Use the plain model name (no
-// 'googleai/' prefix) because we call the GoogleGenAI SDK directly rather than
-// routing through Genkit.
+// EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
+// src/lib/embeddingConfig.ts — single source of truth shared with
+// syncDocsWorker.ts. Use the plain model name (no 'googleai/' prefix) because
+// we call the GoogleGenAI SDK directly rather than routing through Genkit.
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
 const atosGoNextFlow = ai.defineFlow(
@@ -126,7 +126,8 @@ const atosGoNextFlow = ai.defineFlow(
             console.log("🔍 Querying vector index...");
             const embedResult = await genkitAI.models.embedContent({
                 model: EMBEDDING_MODEL,
-                contents: [{ role: 'user', parts: [{ text: actualQuestion }] }],
+                contents: [actualQuestion],
+                config: { outputDimensionality: EMBEDDING_DIMENSIONS },
             });
             const queryVector = embedResult.embeddings[0].values;
             const snapshot = await db.collection('Next26_Knowledge')
@@ -339,7 +340,8 @@ async function runIngestion(): Promise<void> {
             const fullText = `${item.title} ${enriched.summary} ${enriched.atos_strategic_value}`;
             const embedResult = await genkitAI.models.embedContent({
                 model: EMBEDDING_MODEL,
-                contents: [{ role: 'user', parts: [{ text: fullText }] }],
+                contents: [fullText],
+                config: { outputDimensionality: EMBEDDING_DIMENSIONS },
             });
             embedding = embedResult.embeddings[0].values;
         } catch (e: any) {
@@ -605,7 +607,8 @@ async function startServer() {
         try {
             const result = await genkitAI.models.embedContent({
                 model: EMBEDDING_MODEL,
-                contents: [{ role: 'user', parts: [{ text }] }],
+                contents: [text],
+                config: { outputDimensionality: EMBEDDING_DIMENSIONS },
             });
             const embedding = result.embeddings[0].values;
             res.json({ embedding });
