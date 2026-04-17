@@ -39,9 +39,7 @@ if (!GEMINI_API_KEY) {
 // Shared secret used by Firestore Security Rules to allow worker writes.
 const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
 
-// Pin the SDK to the stable v1 endpoint: text-embedding-004 is not
-// available on the default v1beta endpoint and will return a 404.
-const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY, httpOptions: { apiVersion: 'v1' } });
+const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 
 // Embedding model — must match the model used in server.ts (text-embedding-004).
 const EMBEDDING_MODEL = 'text-embedding-004';
@@ -58,9 +56,15 @@ async function runIngestion() {
   console.log('Starting ingestion worker (Client Mode with Secret)...');
 
   try {
-    // 1. Fetch current docs for context
-    const docsSnap = await getDocs(collection(db, 'Next26_Knowledge'));
-    const docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
+    // 1. Fetch current docs for context (non-fatal — a permission error here
+    //    must not prevent new stories from being saved to Live_Briefing_Feed).
+    let docContext: { id: string; title: string }[] = [];
+    try {
+      const docsSnap = await getDocs(collection(db, 'Next26_Knowledge'));
+      docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
+    } catch (contextErr) {
+      console.warn('⚠️  Could not read Next26_Knowledge (non-fatal):', contextErr);
+    }
 
     // 2. Fetch live updates using Gemini Search
     const response = await ai.models.generateContent({
