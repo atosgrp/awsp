@@ -1,6 +1,7 @@
 import { 
   collection, 
   doc, 
+  getDoc,
   getDocs, 
   setDoc, 
   updateDoc,
@@ -219,5 +220,31 @@ export const intelService = {
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, COLLECTION_NAME);
     }
-  }
+  },
+
+  async getIntelFeedConfig(): Promise<{ searchQuery: string }> {
+    try {
+      const snap = await getDoc(doc(db, 'System_Config', 'intel_feed_config'));
+      if (snap.exists()) {
+        const data = snap.data();
+        return { searchQuery: typeof data.searchQuery === 'string' ? data.searchQuery : '' };
+      }
+      return { searchQuery: '' };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, 'System_Config/intel_feed_config');
+      return { searchQuery: '' };
+    }
+  },
+
+  async saveIntelFeedConfig(searchQuery: string, updatedBy: string): Promise<void> {
+    try {
+      await setDoc(doc(db, 'System_Config', 'intel_feed_config'), {
+        searchQuery,
+        updatedAt: Date.now(),
+        updatedBy,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'System_Config/intel_feed_config');
+    }
+  },
 };
