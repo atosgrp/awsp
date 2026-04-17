@@ -14,7 +14,6 @@ import Onboarding from './components/Onboarding';
 import ProfileSettings from './components/ProfileSettings';
 import { demoService } from './services/demoService';
 import { User, Demo } from './types';
-import { onAuthStateChanged, auth } from './lib/firebase';
 import { Toaster, toast } from 'react-hot-toast';
 
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -22,7 +21,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 const INACTIVITY_TIMEOUT = 30 * 60 * 1000; // 30 minutes
 
 function AppContent() {
-  const { user, loading, isAuthorizing, accessDenied, login, logout, setAccessDenied } = useAuth();
+  const { authState, user, login, logout } = useAuth();
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showProfileSettings, setShowProfileSettings] = useState(false);
@@ -95,7 +94,7 @@ function AppContent() {
     }
   };
 
-  if (isAuthorizing) {
+  if (authState.status === 'loading') {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-white relative">
         <div className="absolute bottom-4 right-6 text-[10px] font-mono text-[#DADCE0] select-none">
@@ -109,19 +108,8 @@ function AppContent() {
     );
   }
 
-  if (accessDenied) {
-    return <AccessDenied email={accessDenied.email} onBack={() => { setAccessDenied(null); handleLogout(); }} />;
-  }
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-white relative">
-        <div className="absolute bottom-4 right-6 text-[10px] font-mono text-[#DADCE0] select-none">
-          {APP_VERSION}
-        </div>
-        <Loader2 className="animate-spin text-[#0066A1]" size={48} />
-      </div>
-    );
+  if (authState.status === 'denied') {
+    return <AccessDenied email={authState.email} onBack={handleLogout} />;
   }
 
 

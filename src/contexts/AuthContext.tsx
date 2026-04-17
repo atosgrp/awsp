@@ -1,79 +1,123 @@
+/**
+ * AuthContext — application-wide authentication state.
+ *
+ * Uses a discriminated union so every UI state is explicit and impossible to
+ * reach an undefined combination of booleans:
+ *
+ *   { status: 'loading' }                   — Firebase is initialising
+ *   { status: 'authenticated'; user: User } — signed in and authorised
+ *   { status: 'unauthenticated' }           — signed out
+ *   { status: 'denied'; email: string }     — signed in but not authorised
+ *
+ * Google best-practice notes:
+ *  - The Firestore live subscription is started only AFTER the initial user
+ *    document load completes, preventing a race where role data hasn't arrived
+ *    yet when the first render fires.
+ *  - Domain and whitelist enforcement lives exclusively in authService — not
+ *    here and not in the sign-in helper.
+ */
+
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
 import { onAuthStateChanged, auth } from '../lib/firebase';
-import { demoService } from '../services/demoService';
+import {
+  loginWithGoogleAuth,
+  logoutAuth,
+  processAuthenticatedUser,
+  subscribeToUser,
+} from '../services/authService';
+
+// ---------------------------------------------------------------------------
+// State shape
+// ---------------------------------------------------------------------------
+
+export type AuthState =
+  | { status: 'loading' }
+  | { status: 'authenticated'; user: User }
+  | { status: 'unauthenticated' }
+  | { status: 'denied'; email: string };
 
 interface AuthContextType {
+  authState: AuthState;
+  /** Convenience accessor — null when not authenticated. */
   user: User | null;
-  loading: boolean;
-  isAuthorizing: boolean;
-  accessDenied: { email: string } | null;
   login: () => Promise<void>;
   logout: () => Promise<void>;
-  setAccessDenied: (val: { email: string } | null) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// ---------------------------------------------------------------------------
+// Provider
+// ---------------------------------------------------------------------------
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [isAuthorizing, setIsAuthorizing] = useState(true);
-  const [accessDenied, setAccessDenied] = useState<{ email: string } | null>(null);
+  const [authState, setAuthState] = useState<AuthState>({ status: 'loading' });
 
   useEffect(() => {
     let userUnsubscribe: (() => void) | null = null;
+    // Guard: ignore Firestore live updates that arrive before the initial
+    // processAuthenticatedUser() call completes.
+    let initialLoadDone = false;
 
     const authUnsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setIsAuthorizing(true);
-      
-      if (firebaseUser) {
-        const email = (firebaseUser.email || '').toLowerCase();
-        const isAutoEnrollDomain = email.endsWith('@atos.net') || email.endsWith('@eviden.com');
-
-        try {
-          const userData = await demoService.processAuthenticatedUser(firebaseUser);
-          setUser(userData);
-          
-          if (userUnsubscribe) userUnsubscribe();
-          userUnsubscribe = demoService.subscribeToUser(firebaseUser.uid, (updatedData) => {
-            if (updatedData) {
-              setUser(updatedData);
-            }
-          });
-          setAccessDenied(null);
-        } catch (error: any) {
-          console.error('Auth processing failed:', error);
-          
-          // processAuthenticatedUser explicitly signs the user out and throws an
-          // UNAUTHORIZED error when the account is rejected. In that case we must
-          // NOT attempt auto-enroll — the sign-out will trigger a second
-          // onAuthStateChanged(null) that clears the user anyway.
-          const isUnauthorized = typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
-
-          if (isAutoEnrollDomain && !isUnauthorized) {
-            // Firestore read failed but domain is valid — allow access with basic profile.
-            setUser({
-              id: firebaseUser.uid,
-              email: email,
-              displayName: firebaseUser.displayName || 'Atos Colleague',
-              photoURL: firebaseUser.photoURL || '',
-              role: 'user'
-            } as User);
-            setAccessDenied(null);
-          } else {
-            setAccessDenied({ email });
-            setUser(null);
-          }
-        }
-      } else {
-        if (userUnsubscribe) userUnsubscribe();
+      // Always cancel any previous Firestore subscription first.
+      if (userUnsubscribe) {
+        userUnsubscribe();
         userUnsubscribe = null;
-        setUser(null);
       }
-      
-      setIsAuthorizing(false);
-      setLoading(false);
+      initialLoadDone = false;
+
+      if (!firebaseUser) {
+        initialLoadDone = true;
+        setAuthState({ status: 'unauthenticated' });
+        return;
+      }
+
+      // Transition to loading while we resolve the user document.
+      setAuthState({ status: 'loading' });
+
+      const email = (firebaseUser.email ?? '').toLowerCase();
+      const isAutoEnrollDomain =
+        email.endsWith('@atos.net') || email.endsWith('@eviden.com');
+
+      try {
+        const userData = await processAuthenticatedUser(firebaseUser);
+        initialLoadDone = true;
+        setAuthState({ status: 'authenticated', user: userData });
+
+        // Subscribe to live role / profile updates AFTER the initial load.
+        userUnsubscribe = subscribeToUser(firebaseUser.uid, (updatedData) => {
+          if (!initialLoadDone) return; // ignore pre-load snapshots
+          if (updatedData) {
+            setAuthState({ status: 'authenticated', user: updatedData });
+          }
+        });
+      } catch (error: any) {
+        console.error('[AuthContext] Auth processing failed:', error);
+        initialLoadDone = true;
+
+        const isUnauthorized =
+          typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
+
+        if (isAutoEnrollDomain && !isUnauthorized) {
+          // Firestore read failed but domain is valid — allow access with
+          // a fallback profile so the user isn't locked out by a transient
+          // Firestore error.
+          setAuthState({
+            status: 'authenticated',
+            user: {
+              id: firebaseUser.uid,
+              email,
+              displayName: firebaseUser.displayName ?? 'Atos Colleague',
+              photoURL: firebaseUser.photoURL ?? '',
+              role: 'user',
+            } as User,
+          });
+        } else {
+          setAuthState({ status: 'denied', email });
+        }
+      }
     });
 
     return () => {
@@ -83,23 +127,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async () => {
-    await demoService.loginWithGoogle();
+    await loginWithGoogleAuth();
   };
 
   const logout = async () => {
-    await demoService.logout();
-    setUser(null);
+    await logoutAuth();
+    setAuthState({ status: 'unauthenticated' });
   };
 
+  const user = authState.status === 'authenticated' ? authState.user : null;
+
   return (
-    <AuthContext.Provider value={{ user, loading, isAuthorizing, accessDenied, login, logout, setAccessDenied }}>
+    <AuthContext.Provider value={{ authState, user, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
 }
 
-// THE MISSING PIECE FROM LAST TIME:
-export function useAuth() {
+// ---------------------------------------------------------------------------
+// Hook
+// ---------------------------------------------------------------------------
+
+export function useAuth(): AuthContextType {
   const context = useContext(AuthContext);
   if (context === undefined) {
     throw new Error('useAuth must be used within an AuthProvider');

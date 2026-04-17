@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { User } from '../types';
-import { demoService } from '../services/demoService';
+import { updateUserProfile } from '../services/userService';
 import { Loader2, X, User as UserIcon } from 'lucide-react';
 
 interface ProfileSettingsProps {
@@ -22,7 +22,7 @@ export default function ProfileSettings({ user, onClose }: ProfileSettingsProps)
 
     setIsSaving(true);
     try {
-      await demoService.updateUserProfile(user.id, firstName.trim(), lastName.trim());
+      await updateUserProfile(user.id, firstName.trim(), lastName.trim());
       onClose();
     } catch (error) {
       console.error('[ProfileSettings] Profile save failed:', error);

@@ -31,7 +31,7 @@ service cloud.firestore {
 
     // isVerifiedUser checks that the users/{uid} document already exists.
     // The race condition where a brand-new user document hasn't been committed
-    // yet is resolved in the service layer: demoService.processAuthenticatedUser
+    // yet is resolved in the service layer: authService.processAuthenticatedUser
     // calls firebaseUser.getIdToken(true) to obtain a fresh token *before* any
     // Firestore read/write, and only returns after the setDoc + confirming getDoc
     // have both succeeded. By the time the client touches any other collection,
@@ -107,7 +107,10 @@ service cloud.firestore {
     match /Next26_Knowledge/{docId} {
       allow read: if isVerifiedUser();
       allow create: if isAdmin();
-      allow update: if isAdmin() || (request.resource.data.workerSecret == 'atos-intel-worker-2026');
+      // Updates from the Firebase Admin SDK (server-side workers) bypass these
+      // rules entirely, so the workerSecret check has been removed.  Client-side
+      // updates require admin role.
+      allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
@@ -120,7 +123,9 @@ service cloud.firestore {
 
     match /Live_Briefing_Feed/{briefingId} {
       allow read: if isVerifiedUser();
-      allow create, update: if isAdmin() || (request.resource.data.workerSecret == 'atos-intel-worker-2026');
+      // All writes from the ingestion worker go through the Firebase Admin SDK,
+      // which bypasses these rules.  Client-side writes require admin role.
+      allow create, update: if isAdmin();
       allow delete: if isAdmin();
     }
 
@@ -130,7 +135,8 @@ service cloud.firestore {
 
     match /System_Config/{configId} {
       allow read: if true;
-      allow write: if isAdmin() || request.resource.data.workerSecret == 'atos-intel-worker-2026';
+      // Admin SDK (server-side) bypasses rules; client-side writes require admin.
+      allow write: if isAdmin();
     }
 
     // Default deny

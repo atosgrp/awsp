@@ -34,37 +34,36 @@ import {
 } from 'firebase/storage';
 
 // --- Firebase Config ---
-// VITE_FIREBASE_API_KEY and VITE_FIREBASE_DATABASE_ID can be set in .env to
-// rotate values without a code change. Both fall back to hardcoded values so
-// that existing deployments keep working, but setting the env vars is strongly
-// recommended so secrets can be rotated without touching source code.
-const firestoreDatabaseId =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
-  "ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5";
+// All values MUST be supplied via environment variables — there are no
+// hardcoded fallbacks.  Copy .env.example to .env and fill in the values
+// before running a dev server or production build.
 
-if (!import.meta.env.VITE_FIREBASE_DATABASE_ID) {
-  console.warn(
-    '⚠️ VITE_FIREBASE_DATABASE_ID is not set. ' +
-    'Using the hardcoded fallback — add the variable to .env to allow rotation without code changes.'
-  );
+function requireEnv(key: string): string {
+  const value = (import.meta.env as Record<string, string | undefined>)[key];
+  if (!value) {
+    throw new Error(
+      `Missing required environment variable: ${key}. ` +
+      `Copy .env.example to .env and fill in the value before starting.`,
+    );
+  }
+  return value;
 }
 
+const firestoreDatabaseId = requireEnv('VITE_FIREBASE_DATABASE_ID');
+
 // VITE_FIREBASE_AUTH_DOMAIN selects the OAuth redirect origin.
-// Default to the web.app hosting domain to avoid cross-origin popup failures
-// (auth/error-code:-47) that occur when authDomain differs from the app's
-// actual origin. Override via the env var if you need a different domain.
-const authDomain =
-  import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
-  "supple-century-492713-e9.web.app";
+// Use the web.app hosting domain (not the .firebaseapp.com domain) to avoid
+// cross-origin popup failures (auth/error-code:-47).
+const authDomain = requireEnv('VITE_FIREBASE_AUTH_DOMAIN');
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyDpTRCjGi472mmiViSvUD1B7tWx5OS6yHc",
+  apiKey: requireEnv('VITE_FIREBASE_API_KEY'),
   authDomain,
-  projectId: "supple-century-492713-e9",
-  storageBucket: "supple-century-492713-e9.firebasestorage.app",
-  messagingSenderId: "197283755059",
-  appId: "1:197283755059:web:61848b6cfe0d6406c71f46",
-  measurementId: "G-RY1TSTR48E",
+  projectId: requireEnv('VITE_FIREBASE_PROJECT_ID'),
+  storageBucket: requireEnv('VITE_FIREBASE_STORAGE_BUCKET'),
+  messagingSenderId: requireEnv('VITE_FIREBASE_MESSAGING_SENDER_ID'),
+  appId: requireEnv('VITE_FIREBASE_APP_ID'),
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID, // optional
 };
 
 const app = initializeApp(firebaseConfig);
@@ -80,13 +79,14 @@ googleProvider.setCustomParameters({
 });
 
 // Authentication Helpers
+// This helper only performs the sign-in handshake — it does NOT enforce domain
+// authorization.  Domain and whitelist checks are the responsibility of
+// authService.processAuthenticatedUser, which is called by AuthContext after
+// onAuthStateChanged fires.  Keeping the two concerns separate means the rule
+// is defined exactly once and cannot silently diverge.
 export const loginWithGoogle = async () => {
   await setPersistence(auth, browserLocalPersistence);
   const result = await signInWithPopup(auth, googleProvider);
-  if (!result.user.email?.endsWith('@atos.net') && !result.user.email?.endsWith('@eviden.com')) {
-    await auth.signOut();
-    throw new Error("Access restricted to Atos corporate accounts.");
-  }
   return result.user;
 };
 

@@ -1,10 +1,27 @@
-import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, setDoc, updateDoc, doc } from 'firebase/firestore';
+/**
+ * syncDocsWorker — vectorise Firestore knowledge documents and rebuild the
+ * Gemini Context Cache.
+ *
+ * Uses the Firebase Admin SDK so writes bypass Firestore security rules
+ * without needing the legacy workerSecret field.  Run this script offline
+ * (e.g., as part of a Cloud Scheduler job or local admin task) whenever the
+ * Next26_Knowledge collection changes.
+ *
+ * Usage:
+ *   GOOGLE_GENAI_API_KEY=xxx FIREBASE_PROJECT_ID=xxx \
+ *     npx tsx src/scripts/syncDocsWorker.ts
+ */
+
+import { initializeApp, cert } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI } from '@google/genai';
+import dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+
+dotenv.config();
 
 const require = createRequire(import.meta.url);
 const pdfParseModule = require('pdf-parse');
@@ -13,26 +30,54 @@ const PDFParse = pdfParseModule.PDFParse;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Load Firebase config — prefer env vars, fall back to local JSON file.
-let firebaseConfig: Record<string, string>;
-const configPath = path.resolve(__dirname, '../../firebase-applet-config.json');
-if (fs.existsSync(configPath)) {
-  firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-} else if (process.env.FIREBASE_PROJECT_ID) {
-  firebaseConfig = {
-    projectId: process.env.FIREBASE_PROJECT_ID,
-    firestoreDatabaseId: process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5',
-  };
-} else {
+// ---------------------------------------------------------------------------
+// Firebase Admin initialisation
+// Uses service account credentials when available (FIREBASE_PRIVATE_KEY +
+// FIREBASE_CLIENT_EMAIL), otherwise falls back to Application Default
+// Credentials (Cloud Run, GCE, etc.).
+// ---------------------------------------------------------------------------
+
+const configFilePath = path.resolve(__dirname, '../../firebase-applet-config.json');
+let projectIdFromConfig: string | undefined;
+let dbIdFromConfig: string | undefined;
+
+if (fs.existsSync(configFilePath)) {
+  const fileConfig = JSON.parse(fs.readFileSync(configFilePath, 'utf8'));
+  projectIdFromConfig = fileConfig.projectId;
+  dbIdFromConfig = fileConfig.firestoreDatabaseId;
+} else if (!process.env.FIREBASE_PROJECT_ID) {
   console.error(
     '❌ firebase-applet-config.json not found and FIREBASE_PROJECT_ID env var is not set.\n' +
-    'Create firebase-applet-config.json in the repo root or set FIREBASE_PROJECT_ID.'
+    'Create firebase-applet-config.json in the repo root or set FIREBASE_PROJECT_ID.',
   );
   process.exit(1);
 }
 
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const projectId = process.env.FIREBASE_PROJECT_ID || projectIdFromConfig;
+const dbId = process.env.FIREBASE_DATABASE_ID || dbIdFromConfig;
+
+if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
+  let privateKey = process.env.FIREBASE_PRIVATE_KEY;
+  if (privateKey.startsWith('"') && privateKey.endsWith('"')) {
+    privateKey = privateKey.slice(1, -1);
+  }
+  privateKey = privateKey.replace(/\\n/g, '\n');
+  initializeApp({
+    credential: cert({
+      projectId,
+      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+      privateKey,
+    }),
+  });
+} else {
+  initializeApp({ projectId });
+}
+
+const db = getFirestore(undefined, dbId);
+
+// ---------------------------------------------------------------------------
+// Gemini client
+// ---------------------------------------------------------------------------
 
 const GEMINI_API_KEY = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
 
@@ -41,24 +86,28 @@ if (!GEMINI_API_KEY) {
   process.exit(1);
 }
 
-// Shared secret used by Firestore Security Rules to allow worker writes.
-const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
-
 const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 
-// Embedding model used both here and in server.ts — they MUST match.
+// Embedding model — must match EMBEDDING_MODEL in server.ts.
 const EMBEDDING_MODEL = 'text-embedding-latest';
+
+// Maximum characters of extracted text stored back to Firestore for RAG context.
+const MAX_TEXT_CHARS = 2000;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
     model: EMBEDDING_MODEL,
-    contents: [{ role: 'user', parts: [{ text }] }]
+    contents: [{ role: 'user', parts: [{ text }] }],
   });
   return response.embeddings[0].values;
 }
 
-function chunkText(text: string, maxLength: number = 30000): string[] {
-  const chunks = [];
+function chunkText(text: string, maxLength = 30_000): string[] {
+  const chunks: string[] = [];
   let i = 0;
   while (i < text.length) {
     chunks.push(text.slice(i, i + maxLength));
@@ -67,13 +116,14 @@ function chunkText(text: string, maxLength: number = 30000): string[] {
   return chunks;
 }
 
-// Maximum characters of extracted text stored back to Firestore for RAG context.
-const MAX_TEXT_CHARS = 2000;
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
 
 async function runSync() {
-  console.log('Starting document sync and vectorization...');
+  console.log('Starting document sync and vectorisation...');
   try {
-    const docsSnap = await getDocs(collection(db, 'Next26_Knowledge'));
+    const docsSnap = await db.collection('Next26_Knowledge').get();
     let updatedCount = 0;
     const allTextContents: string[] = [];
 
@@ -81,9 +131,7 @@ async function runSync() {
       const data = document.data();
       let textContent = '';
 
-      // Extract text content based on mimeType
       if (data.data) {
-        // Decode base64 if it's text
         if (data.mimeType.startsWith('text/')) {
           textContent = Buffer.from(data.data, 'base64').toString('utf-8');
         } else if (data.mimeType === 'application/pdf') {
@@ -100,7 +148,6 @@ async function runSync() {
           textContent = `Title: ${data.title}\nFilename: ${data.filename}`;
         }
       } else if (data.url) {
-        // Fetch from URL
         try {
           const response = await fetch(data.url);
           if (data.mimeType.startsWith('text/')) {
@@ -112,7 +159,7 @@ async function runSync() {
             const textResult = await pdf.getText();
             textContent = textResult.text;
           } else {
-             textContent = `Title: ${data.title}\nFilename: ${data.filename}`;
+            textContent = `Title: ${data.title}\nFilename: ${data.filename}`;
           }
         } catch (e) {
           console.error(`Failed to fetch/parse content for ${document.id}:`, e);
@@ -124,39 +171,37 @@ async function runSync() {
         allTextContents.push(`--- Document: ${data.title} ---\n${textContent}`);
       }
 
-      // Re-vectorize only when the embedding model has changed or embeddings are missing.
-      // This avoids expensive re-embedding on every sync run for large document sets.
-      const needsVectorization = data.embeddingModel !== EMBEDDING_MODEL || !data.vector_embedding;
-      if (needsVectorization) {
-        console.log(`Vectorizing document: ${data.title}`);
+      // Re-vectorise only when the embedding model changes or embeddings are missing.
+      const needsVectorisation = data.embeddingModel !== EMBEDDING_MODEL || !data.vector_embedding;
+      if (needsVectorisation) {
+        console.log(`Vectorising document: ${data.title}`);
         try {
           const chunks = chunkText(textContent || `Title: ${data.title}\nFilename: ${data.filename}`);
           const embedding = await embedText(chunks[0]);
           const truncatedText = (textContent || '').substring(0, MAX_TEXT_CHARS);
 
-          await updateDoc(doc(db, 'Next26_Knowledge', document.id), {
+          // Admin SDK bypasses Firestore rules — no workerSecret needed.
+          await document.ref.update({
             vector_embedding: embedding,
-            embedding: embedding, // Kept in sync during migration period
-            text: truncatedText,  // Store for RAG context retrieval in server.ts
+            text: truncatedText,
             embeddingModel: EMBEDDING_MODEL,
-            workerSecret: WORKER_SECRET
           });
           updatedCount++;
         } catch (error) {
-          console.error(`Failed to vectorize ${data.title}:`, error);
+          console.error(`Failed to vectorise ${data.title}:`, error);
         }
       }
     }
 
-    console.log(`Successfully vectorized ${updatedCount} legacy documents.`);
+    console.log(`Successfully vectorised ${updatedCount} documents.`);
 
-    // 2. CACHE INITIALIZATION (The "Master" Load)
+    // ---------------------------------------------------------------------------
+    // Context cache creation
+    // ---------------------------------------------------------------------------
     console.log('Assembling master corpus for Context Cache...');
-    let masterCorpus = allTextContents.join('\n\n');
-    
+    const masterCorpus = allTextContents.join('\n\n');
     console.log(`Master corpus length: ${masterCorpus.length} characters`);
 
-    // Create/Refresh Cache
     console.log('Creating Gemini Context Cache...');
     try {
       const cache = await ai.caches.create({
@@ -164,23 +209,21 @@ async function runSync() {
         config: {
           systemInstruction: {
             role: 'system',
-            parts: [{ text: masterCorpus }]
+            parts: [{ text: masterCorpus }],
           },
           contents: [],
           ttl: '604800s', // 7 days
-          displayName: 'atos_master_context'
-        }
-      });
-      
-      console.log(`Successfully created Master Cache with name: ${cache.name}`);
-      
-      // Save cache info to Firestore for the app to use
-      await setDoc(doc(db, 'System_Config', 'gemini_cache'), {
-        cacheName: cache.name,
-        updatedAt: Date.now(),
-        workerSecret: WORKER_SECRET
+          displayName: 'atos_master_context',
+        },
       });
 
+      console.log(`Successfully created Master Cache: ${cache.name}`);
+
+      // Admin SDK — no workerSecret needed.
+      await db.collection('System_Config').doc('gemini_cache').set({
+        cacheName: cache.name,
+        updatedAt: Date.now(),
+      });
     } catch (cacheError) {
       console.error('Failed to create Context Cache:', cacheError);
     }
@@ -188,7 +231,7 @@ async function runSync() {
     console.log('Sync completed successfully.');
     process.exit(0);
   } catch (error: any) {
-    let message = error.message || String(error);
+    const message = error.message || String(error);
     if (message.includes('API key expired')) {
       console.error('CRITICAL: Gemini API key has expired. Please update it in the AI Studio Settings.');
     } else {

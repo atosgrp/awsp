@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink } from 'lucide-react';
 import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
+import { getAllUsers, updateUserRole, deleteUser, addUser } from '../services/userService';
 import { geminiService } from '../services/geminiService';
 import { leadService } from '../services/leadService';
 import { photoService } from '../services/photoService';
@@ -343,7 +344,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const loadUsers = async () => {
     setIsUsersLoading(true);
     try {
-      const allUsers = await demoService.getAllUsers();
+      const allUsers = await getAllUsers();
       setUsers(allUsers);
     } catch (error) {
       console.error('Failed to load users:', error);
@@ -354,7 +355,7 @@ export default function AdminDashboard({ user }: { user: User }) {
 
   const handleUpdateRole = async (userId: string, role: 'admin' | 'user') => {
     try {
-      await demoService.updateUserRole(userId, role);
+      await updateUserRole(userId, role);
       loadUsers();
     } catch (error) {
       console.error('Failed to update role:', error);
@@ -365,7 +366,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleDeleteUser = async () => {
     if (userToDelete) {
       try {
-        await demoService.deleteUser(userToDelete.id);
+        await deleteUser(userToDelete.id);
         loadUsers();
         setUserToDelete(null);
       } catch (error) {
@@ -381,7 +382,7 @@ export default function AdminDashboard({ user }: { user: User }) {
     
     setIsSubmittingUser(true);
     try {
-      await demoService.addUser(newUserEmail, newUserRole);
+      await addUser(newUserEmail, newUserRole);
       setNewUserEmail('');
       setIsAddingUser(false);
       loadUsers();
