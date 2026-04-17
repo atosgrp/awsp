@@ -26,6 +26,32 @@ async function callGemini(prompt: string): Promise<string> {
   return data.text;
 }
 
+// Direct generation — no RAG/vector search. Use for all non-chatbot AI calls.
+async function callGeminiDirect(prompt: string): Promise<string> {
+  const token = await getIdToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch('/api/generate', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ prompt }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(JSON.stringify({ error: errorData.error || 'AI service request failed' }));
+  }
+
+  const data = await response.json();
+  return data.text;
+}
+
 const SUPPORTED_MIME_TYPES = [
   'application/pdf',
   'text/plain',
@@ -74,7 +100,7 @@ function handleGeminiError(error: any, context: string) {
 
 export const geminiService = {
   async generateContent(prompt: string): Promise<string> {
-    return await callGemini(prompt);
+    return await callGeminiDirect(prompt);
   },
   async getOrCreateKnowledgeCache(docs: KnowledgeDoc[]): Promise<string | null> {
     // Caching is now handled server-side or disabled in this simplified migration
@@ -83,7 +109,7 @@ export const geminiService = {
   async extractContactFromImage(base64Image: string, mimeType: string) {
     try {
       const prompt = `Extract the contact information from this business card or badge. Return JSON with firstName, lastName, title, company, email, phone. Image data (base64): ${base64Image.substring(0, 100)}... [truncated]`;
-      const text = await callGemini(prompt);
+      const text = await callGeminiDirect(prompt);
       return JSON.parse(text || '{}');
     } catch (error) {
       console.error('extractContactFromImage error:', error);
@@ -94,7 +120,7 @@ export const geminiService = {
   async transcribeAudio(base64Audio: string, mimeType: string) {
     try {
       const prompt = `Transcribe this audio precisely. Just return the text. Audio data (base64): ${base64Audio.substring(0, 100)}... [truncated]`;
-      return await callGemini(prompt);
+      return await callGeminiDirect(prompt);
     } catch (error) {
       console.error('transcribeAudio error:', error);
       return '';
@@ -104,7 +130,7 @@ export const geminiService = {
   async searchLinkedIn(firstName: string, lastName: string, company: string) {
     try {
       const prompt = `Find the LinkedIn profile URL for ${firstName} ${lastName} who works at ${company} attending Google Next. Return ONLY the URL, or an empty string if you cannot find it.`;
-      const text = await callGemini(prompt);
+      const text = await callGeminiDirect(prompt);
       const urlMatch = text.match(/https:\/\/[a-zA-Z0-9.-]*linkedin\.com\/in\/[a-zA-Z0-9_-]+/i);
       return urlMatch ? urlMatch[0] : '';
     } catch (e) {
@@ -116,7 +142,7 @@ export const geminiService = {
   async verifyBingoChallenge(base64Image: string, mimeType: string, challenge: string): Promise<{ verified: boolean, reason: string }> {
     try {
       const prompt = `Does this image satisfy the following bingo challenge: "${challenge}"? Return JSON with "verified" (boolean) and "reason" (string explaining why). Image data (base64): ${base64Image.substring(0, 100)}... [truncated]`;
-      const text = await callGemini(prompt);
+      const text = await callGeminiDirect(prompt);
       return JSON.parse(text || '{"verified": false, "reason": "Failed to parse response"}');
     } catch (error) {
       console.error('verifyBingoChallenge error:', error);
@@ -174,7 +200,7 @@ CRITICAL RULES:
 
 ${liveUpdatesText}`;
 
-    let script = await callGemini(prompt);
+    let script = await callGeminiDirect(prompt);
     
     // Strip markdown bold/italic
     script = script.replace(/\*\*/g, '').replace(/\*/g, '').replace(/#/g, '').replace(/`/g, '');
@@ -196,7 +222,7 @@ ${liveUpdatesText}`;
   async generateCheatSheet(doc: KnowledgeDoc): Promise<string> {
     try {
       const prompt = `Create a quick "Cheat Sheet" for this document. Include: 1. Elevator Pitch (2 sentences). 2. Key Features (3 bullet points). 3. Why Atos? (1 sentence). 4. Target Audience (1 sentence). Format nicely with Markdown. Document Title: ${doc.title}`;
-      return await callGemini(prompt);
+      return await callGeminiDirect(prompt);
     } catch (error) {
       console.error('generateCheatSheet error:', error);
       return 'Failed to generate cheat sheet.';
@@ -233,7 +259,7 @@ ${liveUpdatesText}`;
       ${liveUpdatesText}
     `;
 
-    return await callGemini(prompt);
+    return await callGeminiDirect(prompt);
   },
 
   async weaveIntelIntoEmail(email: string, icebreaker: string): Promise<string> {
@@ -243,7 +269,7 @@ ${liveUpdatesText}`;
       
       Email Draft:
       ${email}`;
-    return await callGemini(prompt);
+    return await callGeminiDirect(prompt);
   },
 
   async generateDynamicIcebreakerStream(lead: any, liveUpdates: LiveBriefing[], anchor: string, style: string): Promise<AsyncGenerator<any, void, unknown>> {
@@ -282,7 +308,7 @@ ${liveUpdatesText}`;
       Requested Style: ${style}
     `;
 
-    const text = await callGemini(prompt);
+    const text = await callGeminiDirect(prompt);
     async function* generator() {
       yield { text };
     }
@@ -355,7 +381,7 @@ ${liveUpdatesText}`;
             Atos Documents:
             ${JSON.stringify(docContext)}`;
 
-      const text = await callGemini(prompt);
+      const text = await callGeminiDirect(prompt);
       const updates = JSON.parse(text || '[]');
       if (!Array.isArray(updates)) return [];
 
@@ -380,7 +406,7 @@ ${liveUpdatesText}`;
   async parseDemoInfoSheet(markdown: string): Promise<Partial<Demo>> {
     try {
       const prompt = `Parse the following Markdown demo info sheet into a structured JSON object representing a Demo. Extract all fields, code samples, and metadata. If any required fields are missing, infer reasonable defaults based on the content.\n\nMarkdown Content:\n${markdown}`;
-      const text = await callGemini(prompt);
+      const text = await callGeminiDirect(prompt);
       return JSON.parse(text || '{}');
     } catch (e) {
       console.error('Failed to parse Gemini response', e);
@@ -407,7 +433,7 @@ ${liveUpdatesText}`;
       ${newsContext}
     `;
 
-    return await callGemini(prompt);
+    return await callGeminiDirect(prompt);
   },
 
   async analyzeDeletionReason(item: LiveBriefing, reason: string): Promise<string> {
@@ -421,7 +447,7 @@ ${liveUpdatesText}`;
       Return a short summary of the pattern (e.g., "Off-topic advertisement", "Duplicate content", "Irrelevant to Atos anchors").
     `;
 
-    return await callGemini(prompt);
+    return await callGeminiDirect(prompt);
   },
 
   async generateLinkedInPost(update: LiveBriefing): Promise<string> {
@@ -446,6 +472,6 @@ ${liveUpdatesText}`;
       Return ONLY the post content.
     `;
 
-    return await callGemini(prompt);
+    return await callGeminiDirect(prompt);
   }
 };

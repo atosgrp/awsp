@@ -50,10 +50,9 @@ const ai = genkit({
     model: 'googleai/gemini-2.5-flash',
 });
 
-// GoogleGenAI instance for embeddings.  The SDK defaults to the v1beta
-// endpoint, but text-embedding-004 is only available on the stable v1
-// endpoint, so we pin the API version here.
-const genkitAI = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1' } });
+// GoogleGenAI instance for embeddings and direct generation.
+// text-embedding-004 is available on the default v1beta endpoint.
+const genkitAI = new GoogleGenAI({ apiKey });
 
 // --- 2. Initialize Firebase Admin once at startup ---
 const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
@@ -113,9 +112,7 @@ const atosGoNextFlow = ai.defineFlow(
         try {
             const actualQuestion = userInput.includes("Question:") ? userInput.split("Question:")[1].trim() : userInput;
 
-            // ai.embed() routes through the Genkit plugin which defaults to the
-            // v1beta endpoint where text-embedding-004 is unavailable (404).
-            // Use the GoogleGenAI SDK directly (pinned to v1 above) instead.
+            // Use the GoogleGenAI SDK directly for embeddings.
             console.log("🔍 Querying vector index...");
             const embedResult = await genkitAI.models.embedContent({
                 model: EMBEDDING_MODEL,
@@ -243,6 +240,32 @@ async function startServer() {
             }
             responseCache.set(cacheKey, { text: response, expiresAt: Date.now() + CACHE_TTL_MS });
             res.json({ text: response });
+        } catch (error: any) {
+            res.status(500).json({ error: error.message || 'AI service failed' });
+        }
+    });
+
+    // Direct generation endpoint — no RAG, no vector search.
+    // Used by all non-chatbot AI features (email, bingo verification, icebreakers, etc.)
+    app.post('/api/generate', authenticate, limiter, async (req, res) => {
+        const { prompt } = req.body;
+        if (!prompt) return res.status(400).json({ error: 'Prompt required' });
+
+        const cacheKey = getCacheKey(prompt);
+        const cached = responseCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+            return res.json({ text: cached.text });
+        }
+
+        try {
+            const llmResponse = await ai.generate({
+                model: 'googleai/gemini-2.5-flash',
+                prompt,
+                config: { temperature: 0.7 },
+            });
+            const text = llmResponse.text;
+            responseCache.set(cacheKey, { text, expiresAt: Date.now() + CACHE_TTL_MS });
+            res.json({ text });
         } catch (error: any) {
             res.status(500).json({ error: error.message || 'AI service failed' });
         }
