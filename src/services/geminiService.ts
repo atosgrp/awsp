@@ -139,14 +139,32 @@ export const geminiService = {
     }
   },
 
-  async verifyBingoChallenge(base64Image: string, mimeType: string, challenge: string): Promise<{ verified: boolean, reason: string }> {
+  async verifyBingoChallenge(base64Image: string, mimeType: string, challenge: string): Promise<{ verified: boolean, reason: string, confidence: number }> {
     try {
-      const prompt = `Does this image satisfy the following bingo challenge: "${challenge}"? Return JSON with "verified" (boolean) and "reason" (string explaining why). Image data (base64): ${base64Image.substring(0, 100)}... [truncated]`;
-      const text = await callGeminiDirect(prompt);
-      return JSON.parse(text || '{"verified": false, "reason": "Failed to parse response"}');
+      const token = await getIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const response = await fetch('/api/verify-image', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ base64Image, mimeType, challenge }),
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || 'Image verification request failed');
+      }
+
+      const data = await response.json();
+      return {
+        verified: Boolean(data.verified),
+        reason: String(data.reason || ''),
+        confidence: typeof data.confidence === 'number' ? data.confidence : 0,
+      };
     } catch (error) {
       console.error('verifyBingoChallenge error:', error);
-      return { verified: false, reason: 'AI service failed' };
+      return { verified: false, reason: 'AI service failed', confidence: 0 };
     }
   },
 

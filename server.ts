@@ -51,8 +51,9 @@ const ai = genkit({
 });
 
 // GoogleGenAI instance for embeddings and direct generation.
-// text-embedding-004 is available on the default v1beta endpoint.
-const genkitAI = new GoogleGenAI({ apiKey });
+// text-embedding-004 is only reliably available on the stable v1 endpoint;
+// the default v1beta endpoint returns 404 for this model, so we pin to v1.
+const genkitAI = new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1' } });
 
 // --- 2. Initialize Firebase Admin once at startup ---
 const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
@@ -175,6 +176,157 @@ const atosGoNextFlow = ai.defineFlow(
     }
 );
 
+// --- RSS-based Ingestion (runs in-process, called by /api/internal/trigger-ingest) ---
+const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
+const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
+const INGESTION_EMBEDDING_MODEL = 'text-embedding-004';
+
+async function runIngestion(): Promise<void> {
+    console.log('🔄 Starting RSS ingestion...');
+
+    // 1. Read admin-defined search query from Firestore (fall back to default)
+    let searchQuery = DEFAULT_SEARCH_QUERY;
+    try {
+        const configDoc = await db.collection('System_Config').doc('intel_feed_config').get();
+        if (configDoc.exists) {
+            const saved = configDoc.data()?.searchQuery;
+            if (typeof saved === 'string' && saved.trim()) {
+                searchQuery = saved.trim();
+            }
+        }
+    } catch (e: any) {
+        console.warn('⚠️  Could not read intel_feed_config (using default):', e.message);
+    }
+
+    // 2. Build RSS URL and fetch feed
+    const rssUrl =
+        `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=en-US&gl=US&ceid=US:en`;
+    console.log(`📡 Fetching RSS: ${rssUrl}`);
+
+    let rssXml = '';
+    try {
+        const rssRes = await fetch(rssUrl, {
+            headers: { 'User-Agent': 'Atos-Go-Next-Intel/1.0' },
+        });
+        if (!rssRes.ok) throw new Error(`RSS fetch failed: ${rssRes.status} ${rssRes.statusText}`);
+        rssXml = await rssRes.text();
+    } catch (e: any) {
+        console.error('❌ RSS fetch error:', e.message);
+        return;
+    }
+
+    // 3. Parse <item> blocks from RSS XML (no external parser needed)
+    const items: { title: string; url: string; pubDate: string }[] = [];
+    const itemMatches = rssXml.matchAll(/<item>([\s\S]*?)<\/item>/g);
+    for (const m of itemMatches) {
+        const block = m[1];
+        const titleMatch = block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
+        const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/);
+        const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+        const title = (titleMatch?.[1] ?? titleMatch?.[2] ?? '').trim();
+        const url = (linkMatch?.[1] ?? '').trim();
+        const pubDate = (pubDateMatch?.[1] ?? '').trim();
+        if (title && url) items.push({ title, url, pubDate });
+    }
+    console.log(`📰 Found ${items.length} RSS articles.`);
+
+    // 4. Load doc titles for enrichment context (non-fatal)
+    let docContext: { id: string; title: string }[] = [];
+    try {
+        const docsSnap = await db.collection('Next26_Knowledge').get();
+        docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
+    } catch (e: any) {
+        console.warn('⚠️  Could not read Next26_Knowledge for context:', e.message);
+    }
+
+    // 5. Process each article
+    for (const item of items.slice(0, 10)) {
+        const urlHash = createHash('md5').update(item.url).digest('hex');
+
+        // Deduplication check
+        const existing = await db.collection('Live_Briefing_Feed')
+            .where('urlHash', '==', urlHash)
+            .limit(1)
+            .get();
+        if (!existing.empty) {
+            console.log(`⏭️  Skipping duplicate: ${item.title}`);
+            continue;
+        }
+
+        // Enrich with Gemini (text-only, no grounding)
+        console.log(`✨ Enriching: ${item.title}`);
+        let enriched: {
+            summary: string;
+            atos_strategic_value: string;
+            outreach_icebreaker_text: string;
+        };
+        try {
+            const enrichPrompt = [
+                `You are an Atos strategy expert. Enrich the following news article for the Atos Go-Next app.`,
+                `Article title: "${item.title}"`,
+                `Article URL: ${item.url}`,
+                `Atos document titles for context: ${docContext.map(d => d.title).join(', ')}`,
+                ``,
+                `Return ONLY a JSON object (no markdown) with these exact keys:`,
+                `- summary: A 1-2 sentence plain-English summary of the article.`,
+                `- atos_strategic_value: 2-3 sentences on the direct value-add for Atos and its clients (Data Analytics, Cloud Infrastructure, Cybersecurity, GenAI).`,
+                `- outreach_icebreaker_text: One professional sentence usable as a follow-up email opener. Use the placeholder [Area of Interest].`,
+            ].join('\n');
+
+            const enrichResult = await genkitAI.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: [{ role: 'user', parts: [{ text: enrichPrompt }] }],
+            });
+
+            const raw = (enrichResult.text || '').replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+            enriched = JSON.parse(raw);
+        } catch (e: any) {
+            console.warn(`⚠️  Enrichment failed for "${item.title}", using defaults:`, e.message);
+            enriched = {
+                summary: item.title,
+                atos_strategic_value: 'Pending enrichment.',
+                outreach_icebreaker_text: 'I noticed this news and thought it might interest you.',
+            };
+        }
+
+        // Embed for vector search
+        let embedding: number[] = [];
+        try {
+            const fullText = `${item.title} ${enriched.summary} ${enriched.atos_strategic_value}`;
+            const embedResult = await genkitAI.models.embedContent({
+                model: INGESTION_EMBEDDING_MODEL,
+                contents: [{ role: 'user', parts: [{ text: fullText }] }],
+            });
+            embedding = embedResult.embeddings[0].values;
+        } catch (e: any) {
+            console.warn('⚠️  Embedding failed:', e.message);
+        }
+
+        const now = Date.now();
+        const docId = `update-${now}-${urlHash.substring(0, 8)}`;
+        const briefing = {
+            title: item.title.substring(0, 199),
+            summary: enriched.summary.substring(0, 999),
+            atos_strategic_value: enriched.atos_strategic_value.substring(0, 1999),
+            outreach_icebreaker_text: enriched.outreach_icebreaker_text.substring(0, 999),
+            url: item.url.substring(0, 499),
+            urlHash: urlHash.substring(0, 99),
+            timestamp: now,
+            sort_key: now,
+            published_at: item.pubDate || new Date().toISOString(),
+            status: 'active',
+            isVerified: false,
+            workerSecret: WORKER_SECRET,
+            ...(embedding.length > 0 ? { embedding } : {}),
+        };
+
+        await db.collection('Live_Briefing_Feed').doc(docId).set(briefing);
+        console.log(`✅ Saved: ${item.title}`);
+    }
+
+    console.log('✅ Ingestion complete.');
+}
+
 async function startServer() {
     const app = express();
     const PORT = process.env.PORT || 8080;
@@ -271,6 +423,52 @@ async function startServer() {
         }
     });
 
+    // Multimodal image verification endpoint — used by the Bingo feature.
+    // Accepts { base64Image: string, mimeType: string, challenge: string } and
+    // returns { verified: boolean, reason: string, confidence: number }.
+    app.post('/api/verify-image', authenticate, limiter, async (req, res) => {
+        const { base64Image, mimeType, challenge } = req.body;
+        if (!base64Image || !mimeType || !challenge) {
+            return res.status(400).json({ error: 'base64Image, mimeType, and challenge are required' });
+        }
+
+        try {
+            const prompt =
+                `Does this image satisfy the bingo challenge: "${challenge}"? ` +
+                `Respond with a JSON object containing exactly three fields: ` +
+                `"verified" (boolean — true if the image clearly satisfies the challenge), ` +
+                `"reason" (one sentence explaining your decision), and ` +
+                `"confidence" (a float from 0 to 1 representing how certain you are about your assessment). ` +
+                `Return only valid JSON, no markdown fences.`;
+
+            const result = await genkitAI.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [
+                            { inlineData: { mimeType, data: base64Image } },
+                            { text: prompt },
+                        ],
+                    },
+                ],
+            });
+
+            const text = result.text || '';
+            // Strip optional markdown code fences before parsing
+            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+            const parsed = JSON.parse(cleaned);
+            res.json({
+                verified: Boolean(parsed.verified),
+                reason: String(parsed.reason || ''),
+                confidence: typeof parsed.confidence === 'number' ? parsed.confidence : 0,
+            });
+        } catch (error: any) {
+            console.error('❌ /api/verify-image error:', error.message);
+            res.status(500).json({ error: error.message || 'Image verification failed' });
+        }
+    });
+
     app.post('/api/embed', authenticate, limiter, async (req, res) => {
         const { text } = req.body;
         if (!text) return res.status(400).json({ error: 'text required' });
@@ -285,6 +483,27 @@ async function startServer() {
         } catch (error: any) {
             res.status(500).json({ error: error.message || 'Embedding failed' });
         }
+    });
+
+    // Admin-only: trigger an immediate ingestion run.
+    // Runs the ingestion logic inline and returns once it completes (or fails).
+    app.post('/api/internal/trigger-ingest', authenticate, async (req: any, res) => {
+        try {
+            // Check that the caller is an admin
+            const userDoc = await db.collection('users').doc(req.user.uid).get();
+            const role = userDoc.exists ? userDoc.data()?.role : null;
+            if (role !== 'admin') {
+                return res.status(403).json({ error: 'Admin access required' });
+            }
+        } catch {
+            return res.status(403).json({ error: 'Could not verify admin role' });
+        }
+
+        // Respond immediately so the client is not left waiting
+        res.json({ status: 'started' });
+
+        // Run ingestion in the background
+        runIngestion().catch((err: any) => console.error('❌ Background ingestion failed:', err.message));
     });
 
     if (process.env.NODE_ENV === 'production') {

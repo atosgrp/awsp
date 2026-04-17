@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, setDoc, doc, query, where, orderBy, limit } from 'firebase/firestore';
-import { GoogleGenAI, Type } from '@google/genai';
+import { getFirestore, collection, getDocs, setDoc, doc, query, where, getDoc } from 'firebase/firestore';
+import { GoogleGenAI } from '@google/genai';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -39,10 +39,14 @@ if (!GEMINI_API_KEY) {
 // Shared secret used by Firestore Security Rules to allow worker writes.
 const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
 
-const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+// text-embedding-004 is only reliably available on the stable v1 endpoint;
+// the default v1beta endpoint returns 404 for this model, so we pin to v1.
+const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY, httpOptions: { apiVersion: 'v1' } });
 
 // Embedding model — must match the model used in server.ts (text-embedding-004).
 const EMBEDDING_MODEL = 'text-embedding-004';
+
+const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
 
 async function embedText(text: string): Promise<number[]> {
   const response = await ai.models.embedContent({
@@ -53,83 +57,130 @@ async function embedText(text: string): Promise<number[]> {
 }
 
 async function runIngestion() {
-  console.log('Starting ingestion worker (Client Mode with Secret)...');
+  console.log('Starting RSS ingestion worker...');
 
   try {
-    // 1. Fetch current docs for context (non-fatal — a permission error here
-    //    must not prevent new stories from being saved to Live_Briefing_Feed).
+    // 1. Read admin-defined search query from Firestore (fall back to default)
+    let searchQuery = DEFAULT_SEARCH_QUERY;
+    try {
+      const configSnap = await getDoc(doc(db, 'System_Config', 'intel_feed_config'));
+      if (configSnap.exists()) {
+        const saved = configSnap.data()?.searchQuery;
+        if (typeof saved === 'string' && saved.trim()) {
+          searchQuery = saved.trim();
+        }
+      }
+    } catch (e: any) {
+      console.warn('Could not read intel_feed_config (using default):', e.message);
+    }
+
+    // 2. Fetch Google News RSS feed
+    const rssUrl =
+      `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=en-US&gl=US&ceid=US:en`;
+    console.log(`Fetching RSS: ${rssUrl}`);
+
+    const rssRes = await fetch(rssUrl, { headers: { 'User-Agent': 'Atos-Go-Next-Intel/1.0' } });
+    if (!rssRes.ok) throw new Error(`RSS fetch failed: ${rssRes.status} ${rssRes.statusText}`);
+    const rssXml = await rssRes.text();
+
+    // 3. Parse <item> blocks from XML (no external parser needed)
+    const items: { title: string; url: string; pubDate: string }[] = [];
+    const itemMatches = rssXml.matchAll(/<item>([\s\S]*?)<\/item>/g);
+    for (const m of itemMatches) {
+      const block = m[1];
+      const titleMatch = block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
+      const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/);
+      const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
+      const title = (titleMatch?.[1] ?? titleMatch?.[2] ?? '').trim();
+      const url = (linkMatch?.[1] ?? '').trim();
+      const pubDate = (pubDateMatch?.[1] ?? '').trim();
+      if (title && url) items.push({ title, url, pubDate });
+    }
+    console.log(`Found ${items.length} RSS articles.`);
+
+    // 4. Fetch doc titles for enrichment context (non-fatal)
     let docContext: { id: string; title: string }[] = [];
     try {
       const docsSnap = await getDocs(collection(db, 'Next26_Knowledge'));
       docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
     } catch (contextErr) {
-      console.warn('⚠️  Could not read Next26_Knowledge (non-fatal — check Firestore permissions or collection existence):', contextErr);
+      console.warn('Could not read Next26_Knowledge (non-fatal — check Firestore permissions):', contextErr);
     }
 
-    // 2. Fetch live updates using Gemini Search
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{
-        role: 'user',
-        parts: [{
-          text: `Search for the latest news and announcements from Google Cloud or Google Next. 
-          Return a JSON array of the top 5 most important updates. 
-          
-          For each update, you MUST generate:
-          - title: A short, catchy title
-          - summary: A 1-2 sentence summary
-          - url: A link to the news
-          
-          - atos_strategic_value: (THE "SO WHAT" LOGIC) 
-            Compare the update against Atos’s core specializations: Data Analytics, Cloud Infrastructure, Cybersecurity, and GenAI.
-            Write a 2-3 sentence internal brief explaining the direct value-add for Atos and its clients.
-          
-          - outreach_icebreaker_text: (THE "ICEBREAKER" LOGIC)
-            A professional, brief, one-sentence conversation starter for a follow-up email.
-            Use the placeholder [Area of Interest] which will be replaced later.
+    // 5. Process each article
+    for (const item of items.slice(0, 10)) {
+      const urlHash = crypto.createHash('md5').update(item.url).digest('hex');
 
-          Atos Documents for context:
-          ${JSON.stringify(docContext, null, 2)}`
-        }]
-      }],
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-      }
-    });
-
-    const updates = JSON.parse(response.text || '[]');
-    console.log(`Found ${updates.length} potential updates.`);
-
-    for (const update of updates) {
-      const urlHash = crypto.createHash('md5').update(update.url).digest('hex');
-      
-      // 3. Deduplication check
+      // Deduplication check
       const q = query(collection(db, 'Live_Briefing_Feed'), where('urlHash', '==', urlHash));
       const existing = await getDocs(q);
-      
-      if (existing.empty) {
-        console.log(`New update found: ${update.title}`);
-        
-        // 4. Vectorization
-        const fullTextForEmbedding = `${update.title} ${update.summary} ${update.atos_strategic_value}`;
-        const embedding = await embedText(fullTextForEmbedding);
-        
-        const newBriefing = {
-          ...update,
-          id: `update-${Date.now()}-${urlHash.substring(0, 8)}`,
-          timestamp: Date.now(),
-          urlHash,
-          embedding,
-          workerSecret: WORKER_SECRET
-        };
-        
-        // 5. Save to Firestore
-        await setDoc(doc(db, 'Live_Briefing_Feed', newBriefing.id), newBriefing);
-        console.log(`Saved: ${update.title}`);
-      } else {
-        console.log(`Skipping duplicate: ${update.title}`);
+      if (!existing.empty) {
+        console.log(`Skipping duplicate: ${item.title}`);
+        continue;
       }
+
+      console.log(`Enriching: ${item.title}`);
+
+      // Enrich with Gemini — text-only, no grounding tools, no responseMimeType
+      let enriched: { summary: string; atos_strategic_value: string; outreach_icebreaker_text: string };
+      try {
+        const enrichPrompt = [
+          `You are an Atos strategy expert. Enrich the following news article for the Atos Go-Next app.`,
+          `Article title: "${item.title}"`,
+          `Article URL: ${item.url}`,
+          `Atos document titles for context: ${docContext.map(d => d.title).join(', ')}`,
+          ``,
+          `Return ONLY a JSON object (no markdown fences) with these exact keys:`,
+          `- summary: A 1-2 sentence plain-English summary.`,
+          `- atos_strategic_value: 2-3 sentences on the direct value-add for Atos clients (Data Analytics, Cloud Infrastructure, Cybersecurity, GenAI).`,
+          `- outreach_icebreaker_text: One professional sentence usable as a follow-up email opener. Use the placeholder [Area of Interest].`,
+        ].join('\n');
+
+        const enrichResult = await ai.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: [{ role: 'user', parts: [{ text: enrichPrompt }] }],
+        });
+
+        const raw = (enrichResult.text || '').replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+        enriched = JSON.parse(raw);
+      } catch (e: any) {
+        console.warn(`Enrichment failed for "${item.title}", using defaults:`, e.message);
+        enriched = {
+          summary: item.title,
+          atos_strategic_value: 'Pending enrichment.',
+          outreach_icebreaker_text: 'I noticed this news and thought it might interest you.',
+        };
+      }
+
+      // Vectorize
+      let embedding: number[] = [];
+      try {
+        const fullText = `${item.title} ${enriched.summary} ${enriched.atos_strategic_value}`;
+        embedding = await embedText(fullText);
+      } catch (e: any) {
+        console.warn('Embedding failed:', e.message);
+      }
+
+      const now = Date.now();
+      const docId = `update-${now}-${urlHash.substring(0, 8)}`;
+      const newBriefing = {
+        title: item.title.substring(0, 199),
+        summary: enriched.summary.substring(0, 999),
+        atos_strategic_value: enriched.atos_strategic_value.substring(0, 1999),
+        outreach_icebreaker_text: enriched.outreach_icebreaker_text.substring(0, 999),
+        url: item.url.substring(0, 499),
+        urlHash: urlHash.substring(0, 99),
+        timestamp: now,
+        sort_key: now,
+        published_at: item.pubDate || new Date().toISOString(),
+        status: 'active',
+        isVerified: false,
+        workerSecret: WORKER_SECRET,
+        ...(embedding.length > 0 ? { embedding } : {}),
+      };
+
+      await setDoc(doc(db, 'Live_Briefing_Feed', docId), newBriefing);
+      console.log(`Saved: ${item.title}`);
     }
 
     console.log('Ingestion completed successfully.');

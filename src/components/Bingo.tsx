@@ -54,7 +54,7 @@ export default function Bingo({ user }: BingoProps) {
   const [loading, setLoading] = useState(true);
   const [selectedTile, setSelectedTile] = useState<BingoTile | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [verificationResult, setVerificationResult] = useState<{ verified: boolean, reason: string } | null>(null);
+  const [verificationResult, setVerificationResult] = useState<{ verified: boolean, reason: string, confidence: number } | null>(null);
 
   useEffect(() => {
     loadBoard();
@@ -217,6 +217,9 @@ export default function Bingo({ user }: BingoProps) {
                       {verificationResult.verified ? 'Mission Accomplished!' : 'Verification Failed'}
                     </div>
                     <p className="text-sm">{verificationResult.reason}</p>
+                    <p className="text-xs mt-1 opacity-75">
+                      AI Confidence: {Math.round(verificationResult.confidence * 100)}%
+                    </p>
                   </div>
                 ) : null}
 

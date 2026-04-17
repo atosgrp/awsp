@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink } from 'lucide-react';
 import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
 import { geminiService } from '../services/geminiService';
@@ -7,6 +7,7 @@ import { leadService } from '../services/leadService';
 import { photoService } from '../services/photoService';
 import { knowledgeService } from '../services/knowledgeService';
 import { bingoService } from '../services/bingoService';
+import { intelService } from '../services/intelService';
 import { motion, AnimatePresence } from 'motion/react';
 import { GoogleGenAI, Type as GeminiType } from "@google/genai";
 import Markdown from 'react-markdown';
@@ -64,7 +65,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [leadToEdit, setLeadToEdit] = useState<Lead | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [showVideoAnalysis, setShowVideoAnalysis] = useState(false);
-  const [view, setView] = useState<'demos' | 'metrics' | 'users' | 'leads' | 'gallery' | 'knowledge'>('demos');
+  const [view, setView] = useState<'demos' | 'metrics' | 'users' | 'leads' | 'gallery' | 'knowledge' | 'intel'>('demos');
   const [users, setUsers] = useState<User[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -80,6 +81,10 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'user'>('user');
   const [isSubmittingUser, setIsSubmittingUser] = useState(false);
+  const [intelSearchQuery, setIntelSearchQuery] = useState('');
+  const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
+  const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
+  const [isIntelIngesting, setIsIntelIngesting] = useState(false);
 
   useEffect(() => {
     let retryCount = 0;
@@ -112,8 +117,24 @@ export default function AdminDashboard({ user }: { user: User }) {
       loadPhotos();
     } else if (view === 'knowledge') {
       loadKnowledgeDocs();
+    } else if (view === 'intel') {
+      loadIntelConfig();
     }
   }, [view, user.role]);
+
+  const loadIntelConfig = async () => {
+    setIsIntelConfigLoading(true);
+    try {
+      const config = await intelService.getIntelFeedConfig();
+      setIntelSearchQuery(
+        config.searchQuery || '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)'
+      );
+    } catch (error) {
+      console.error('Failed to load intel feed config', error);
+    } finally {
+      setIsIntelConfigLoading(false);
+    }
+  };
 
   const loadKnowledgeDocs = async () => {
     setIsKnowledgeLoading(true);
@@ -210,6 +231,44 @@ export default function AdminDashboard({ user }: { user: User }) {
       alert('Failed to start document sync.');
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleSaveIntelConfig = async () => {
+    setIsIntelConfigSaving(true);
+    try {
+      await intelService.saveIntelFeedConfig(intelSearchQuery, user.email);
+      alert('Search terms saved successfully.');
+    } catch (error) {
+      console.error('Failed to save intel config', error);
+      alert('Failed to save search terms.');
+    } finally {
+      setIsIntelConfigSaving(false);
+    }
+  };
+
+  const handleTriggerIngest = async () => {
+    setIsIntelIngesting(true);
+    try {
+      const { getIdToken } = await import('../lib/firebase');
+      const token = await getIdToken();
+      const response = await fetch('/api/internal/trigger-ingest', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || 'Ingestion trigger failed');
+      }
+      alert('Ingestion started! New articles will appear in the Pulse Feed within a minute.');
+    } catch (error: any) {
+      console.error('Trigger ingest error:', error);
+      alert(error.message || 'Failed to trigger ingestion.');
+    } finally {
+      setIsIntelIngesting(false);
     }
   };
 
@@ -497,6 +556,14 @@ export default function AdminDashboard({ user }: { user: User }) {
                 }`}
               >
                 Knowledge Base
+              </button>
+              <button
+                onClick={() => setView('intel')}
+                className={`px-6 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
+                  view === 'intel' ? 'bg-[#0066A1] text-white shadow-md' : 'text-[#5F6368] hover:bg-[#F1F3F4]'
+                }`}
+              >
+                Intel Feed
               </button>
             </div>
             {view === 'demos' && (
@@ -850,6 +917,86 @@ export default function AdminDashboard({ user }: { user: User }) {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'intel' && (
+        <div className="bg-white rounded-3xl p-6 md:p-8 border border-[#DADCE0] shadow-sm">
+          <div className="flex justify-between items-center mb-8">
+            <div>
+              <h2 className="text-2xl font-medium text-[#202124]">Intel Feed Configuration</h2>
+              <p className="text-[#5F6368]">Define search terms for the Pulse Feed RSS ingestion</p>
+            </div>
+            <button
+              onClick={handleTriggerIngest}
+              disabled={isIntelIngesting}
+              className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-colors shadow-md ${
+                isIntelIngesting
+                  ? 'bg-[#F1F3F4] text-[#5F6368]'
+                  : 'bg-[#0066A1] text-white hover:bg-[#00558A]'
+              }`}
+            >
+              {isIntelIngesting ? <Loader2 className="animate-spin" size={20} /> : <Rss size={20} />}
+              {isIntelIngesting ? 'Ingesting...' : 'Trigger Ingestion Now'}
+            </button>
+          </div>
+
+          {isIntelConfigLoading ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="animate-spin text-[#0066A1]" size={48} />
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">
+                  Search Query
+                </label>
+                <p className="text-xs text-[#5F6368]">
+                  Enter keywords for the Google News RSS feed. Use AND, OR, and quotes for phrases.
+                </p>
+                <textarea
+                  value={intelSearchQuery}
+                  onChange={(e) => setIntelSearchQuery(e.target.value)}
+                  rows={4}
+                  className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none font-mono text-sm resize-none"
+                  placeholder={'"Google Cloud Next 2026" AND (announcements OR keynote OR launch)'}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">Live RSS URL Preview</label>
+                <div className="flex items-center gap-2 p-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl">
+                  <code className="text-xs text-[#5F6368] break-all flex-1">
+                    {`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
+                  </code>
+                  <a
+                    href={`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-shrink-0 p-1.5 text-[#0066A1] hover:bg-[#E6F0F6] rounded-lg transition-colors"
+                    title="Open RSS feed in new tab"
+                  >
+                    <ExternalLink size={16} />
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  onClick={handleSaveIntelConfig}
+                  disabled={isIntelConfigSaving || !intelSearchQuery.trim()}
+                  className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-colors shadow-md ${
+                    isIntelConfigSaving || !intelSearchQuery.trim()
+                      ? 'bg-[#F1F3F4] text-[#5F6368]'
+                      : 'bg-[#0066A1] text-white hover:bg-[#00558A]'
+                  }`}
+                >
+                  {isIntelConfigSaving ? <Loader2 className="animate-spin" size={20} /> : <Save size={20} />}
+                  {isIntelConfigSaving ? 'Saving...' : 'Save Search Terms'}
+                </button>
+              </div>
             </div>
           )}
         </div>
