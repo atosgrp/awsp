@@ -34,20 +34,34 @@ import {
 } from 'firebase/storage';
 
 // --- Firebase Config ---
-// All values MUST be supplied via environment variables — there are no
-// hardcoded fallbacks.  Copy .env.example to .env and fill in the values
-// before running a dev server or production build.
+// In production (Cloud Run), all values are injected as environment variables
+// at deploy time — there are no hardcoded fallbacks.
+// In development, missing variables produce a console warning instead of a
+// hard crash so that `npm run dev` works without a fully configured .env file.
+// Firebase operations will fail later if a variable is actually needed, but
+// the page will load and developers see clear warnings in the console.
 
 function requireEnv(key: string): string {
   // Vite replaces import.meta.env.* at build time but does not allow dynamic
   // string-key access via the typed ImportMetaEnv interface.  The cast to
-  // Record<string, string | undefined> is intentional so we can centralise the
-  // "fail fast" validation in a single helper instead of repeating it per-key.
+  // Record<string, string | undefined> is intentional so we can centralise
+  // the validation in a single helper instead of repeating it per-key.
   const value = (import.meta.env as Record<string, string | undefined>)[key];
   if (!value) {
+    if (import.meta.env.DEV) {
+      // Development mode: warn but allow the app to continue loading.
+      // Variables will be provided by Cloud Run in production.
+      console.warn(
+        `⚠️  Development mode: environment variable "${key}" is not set. ` +
+        `Firebase operations that depend on this value will fail. ` +
+        `Copy .env.example to .env and fill in the value to test Firebase locally.`,
+      );
+      return '';
+    }
+    // Production mode: fail immediately so bad deployments are caught early.
     throw new Error(
       `Missing required environment variable: ${key}. ` +
-      `Copy .env.example to .env and fill in the value before starting.`,
+      `Ensure it is set in the Cloud Run service configuration before deploying.`,
     );
   }
   return value;
