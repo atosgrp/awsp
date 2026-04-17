@@ -56,7 +56,7 @@ service cloud.firestore {
     // Rules
     // ===============================================================
 
-    match /Authorized_Users/{docId} {
+    match /Authorized_Users/{email} {
       // Admins can read and write all entries.
       // Authenticated users from an authorized domain can read their own entry so
       // that processAuthenticatedUser can verify whitelist membership without

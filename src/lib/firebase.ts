@@ -91,20 +91,38 @@ export const loginWithGoogle = async () => {
     }
     return result.user;
   } catch (error: any) {
-    // Firebase occasionally throws an internal error (e.g. auth/error-code:-47) even
-    // when the popup sign-in actually completed successfully and the user is now
-    // authenticated in the local auth state.  This happens due to cross-origin timing
-    // in the popup→main-window handshake.  If auth.currentUser is already set, the
-    // sign-in succeeded; apply the domain check and return the user so the caller
-    // never sees the confusing internal error code.
-    if (error?.code?.startsWith('auth/error-code:') && auth.currentUser) {
-      const currentUser = auth.currentUser;
-      if (!currentUser.email?.endsWith('@atos.net') && !currentUser.email?.endsWith('@eviden.com')) {
-        await auth.signOut();
-        throw new Error("Access restricted to Atos corporate accounts.");
+    // Firebase occasionally throws auth/error-code:-47 (USER_SIGNED_OUT) even
+    // when the popup sign-in actually completed successfully.  This is a timing
+    // issue: signInWithPopup rejects before onAuthStateChanged fires, so
+    // auth.currentUser may still be null at this point even though Firebase is
+    // about to propagate the new user.
+    //
+    // Strategy: wait for the auth state to be fully initialised (authStateReady),
+    // then check auth.currentUser.  If the user is present, the sign-in succeeded
+    // despite the internal error — apply the domain check and return normally.
+    // If still null, return null silently instead of throwing so the caller never
+    // sees a misleading "temporary issue" toast; the onAuthStateChanged listener
+    // in AuthContext will determine the final outcome.
+    if (error?.code === 'auth/error-code:-47') {
+      console.warn('[loginWithGoogle] auth/error-code:-47 caught; awaiting authStateReady to confirm outcome.');
+      try {
+        await auth.authStateReady();
+      } catch (e) {
+        console.warn('[loginWithGoogle] authStateReady() failed (unexpected):', e);
       }
-      console.warn('[loginWithGoogle] Popup auth threw internal error but user is authenticated; proceeding:', error.code);
-      return currentUser;
+      const currentUser = auth.currentUser;
+      if (currentUser) {
+        if (!currentUser.email?.endsWith('@atos.net') && !currentUser.email?.endsWith('@eviden.com')) {
+          await auth.signOut();
+          throw new Error("Access restricted to Atos corporate accounts.");
+        }
+        console.warn('[loginWithGoogle] User authenticated after authStateReady; proceeding:', currentUser.email);
+        return currentUser;
+      }
+      // Auth is settled with no user — return null so the login page stays
+      // visible and the user can retry without a confusing error toast.
+      console.warn('[loginWithGoogle] No user after authStateReady; suppressing error, deferring to onAuthStateChanged.');
+      return null;
     }
     console.error("Firebase Login Error:", error.message);
     throw error;
