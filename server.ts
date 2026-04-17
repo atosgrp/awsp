@@ -13,6 +13,7 @@ import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
 import { GoogleGenAI } from '@google/genai';
 import { XMLParser } from 'fast-xml-parser';
+import { EMBEDDING_MODEL } from './src/lib/embeddingConfig.js';
 
 dotenv.config();
 
@@ -105,10 +106,10 @@ function getCacheKey(prompt: string): string {
 const MAX_CHARS_PER_CHUNK = 1500;
 const MAX_CONTEXT_CHARS = 7500;
 
-// Embedding model — must match the EMBEDDING_MODEL constant in the worker scripts.
-// Use the plain model name (no 'googleai/' prefix) because we call the
-// GoogleGenAI SDK directly rather than routing through Genkit.
-const EMBEDDING_MODEL = 'text-embedding-latest';
+// EMBEDDING_MODEL is imported from src/lib/embeddingConfig.ts — single source
+// of truth shared with syncDocsWorker.ts. Use the plain model name (no
+// 'googleai/' prefix) because we call the GoogleGenAI SDK directly rather than
+// routing through Genkit.
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
 const atosGoNextFlow = ai.defineFlow(
