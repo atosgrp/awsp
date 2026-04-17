@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { User } from '../types';
-import { demoService } from '../services/demoService';
+import { updateUserProfile } from '../services/userService';
 import { Loader2, User as UserIcon } from 'lucide-react';
 
 interface OnboardingProps {
@@ -34,7 +34,7 @@ export default function Onboarding({ user, onComplete }: OnboardingProps) {
     setIsSaving(true);
     console.log(`[Onboarding] Saving profile for user: ${user.id}`);
     try {
-      await demoService.updateUserProfile(user.id, firstName.trim(), lastName.trim());
+      await updateUserProfile(user.id, firstName.trim(), lastName.trim());
       console.log('[Onboarding] ✅ Profile saved successfully');
       onComplete();
     } catch (error) {

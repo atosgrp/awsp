@@ -12,6 +12,7 @@ import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
 import { GoogleGenAI } from '@google/genai';
+import { XMLParser } from 'fast-xml-parser';
 
 dotenv.config();
 
@@ -55,8 +56,16 @@ const ai = genkit({
 const genkitAI = new GoogleGenAI({ apiKey });
 
 // --- 2. Initialize Firebase Admin once at startup ---
-const projectId = process.env.FIREBASE_PROJECT_ID || 'supple-century-492713-e9';
-const DB_ID = process.env.FIREBASE_DATABASE_ID || 'ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5';
+// FIREBASE_PROJECT_ID and FIREBASE_DATABASE_ID are required — no hardcoded fallbacks.
+const projectId = process.env.FIREBASE_PROJECT_ID;
+const DB_ID = process.env.FIREBASE_DATABASE_ID;
+
+if (!projectId || !DB_ID) {
+    throw new Error(
+        '❌ Missing required environment variables: FIREBASE_PROJECT_ID and/or FIREBASE_DATABASE_ID. ' +
+        'Set them in your environment or .env file (see .env.example).',
+    );
+}
 
 let db: ReturnType<typeof getFirestore>;
 try {
@@ -177,7 +186,39 @@ const atosGoNextFlow = ai.defineFlow(
 
 // --- RSS-based Ingestion (runs in-process, called by /api/internal/trigger-ingest) ---
 const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
-const WORKER_SECRET = process.env.WORKER_SECRET || 'atos-intel-worker-2026';
+
+// Field-length limits — match the Firestore security rules and briefingSchema.ts.
+const FIELD_LIMITS: Record<string, number> = {
+    title: 199,
+    summary: 999,
+    atos_strategic_value: 1999,
+    outreach_icebreaker_text: 999,
+    url: 499,
+    urlHash: 99,
+};
+
+function sanitiseBriefing(raw: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = { ...raw };
+    // Strip the legacy workerSecret — Admin SDK bypasses Firestore rules entirely.
+    delete out['workerSecret'];
+    for (const [field, max] of Object.entries(FIELD_LIMITS)) {
+        if (typeof out[field] === 'string') {
+            out[field] = (out[field] as string).substring(0, max);
+        }
+    }
+    if (Array.isArray(out['embedding']) && (out['embedding'] as number[]).length === 0) {
+        delete out['embedding'];
+    }
+    return out;
+}
+
+// XML parser for RSS feeds — handles CDATA, nested elements, and encoding edge cases
+// that the previous regex-based approach could silently misparse.
+const xmlParser = new XMLParser({
+    ignoreAttributes: false,
+    cdataPropName: '__cdata',
+    parseTagValue: false,
+});
 
 async function runIngestion(): Promise<void> {
     console.log('🔄 Starting RSS ingestion...');
@@ -213,18 +254,22 @@ async function runIngestion(): Promise<void> {
         return;
     }
 
-    // 3. Parse <item> blocks from RSS XML (no external parser needed)
+    // 3. Parse RSS items using fast-xml-parser
     const items: { title: string; url: string; pubDate: string }[] = [];
-    const itemMatches = rssXml.matchAll(/<item>([\s\S]*?)<\/item>/g);
-    for (const m of itemMatches) {
-        const block = m[1];
-        const titleMatch = block.match(/<title><!\[CDATA\[([\s\S]*?)\]\]><\/title>|<title>([\s\S]*?)<\/title>/);
-        const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/);
-        const pubDateMatch = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/);
-        const title = (titleMatch?.[1] ?? titleMatch?.[2] ?? '').trim();
-        const url = (linkMatch?.[1] ?? '').trim();
-        const pubDate = (pubDateMatch?.[1] ?? '').trim();
-        if (title && url) items.push({ title, url, pubDate });
+    try {
+        const parsed = xmlParser.parse(rssXml);
+        const rawItems: any[] = parsed?.rss?.channel?.item ?? [];
+        const itemArray = Array.isArray(rawItems) ? rawItems : [rawItems];
+        for (const entry of itemArray) {
+            const title = (entry.title?.__cdata ?? entry.title ?? '').trim();
+            // Google News RSS puts the article URL in the <link> tag (text node after <guid>).
+            const url = (entry.link ?? entry.guid?.['#text'] ?? '').trim();
+            const pubDate = (entry.pubDate ?? '').trim();
+            if (title && url) items.push({ title, url, pubDate });
+        }
+    } catch (e: any) {
+        console.error('❌ RSS XML parsing error:', e.message);
+        return;
     }
     console.log(`📰 Found ${items.length} RSS articles.`);
 
@@ -274,10 +319,10 @@ async function runIngestion(): Promise<void> {
             const enrichResult = await genkitAI.models.generateContent({
                 model: 'gemini-2.5-flash',
                 contents: [{ role: 'user', parts: [{ text: enrichPrompt }] }],
+                config: { responseMimeType: 'application/json' },
             });
 
-            const raw = (enrichResult.text || '').replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
-            enriched = JSON.parse(raw);
+            enriched = JSON.parse(enrichResult.text || '{}');
         } catch (e: any) {
             console.warn(`⚠️  Enrichment failed for "${item.title}", using defaults:`, e.message);
             enriched = {
@@ -302,21 +347,20 @@ async function runIngestion(): Promise<void> {
 
         const now = Date.now();
         const docId = `update-${now}-${urlHash.substring(0, 8)}`;
-        const briefing = {
-            title: item.title.substring(0, 199),
-            summary: enriched.summary.substring(0, 999),
-            atos_strategic_value: enriched.atos_strategic_value.substring(0, 1999),
-            outreach_icebreaker_text: enriched.outreach_icebreaker_text.substring(0, 999),
-            url: item.url.substring(0, 499),
-            urlHash: urlHash.substring(0, 99),
+        const briefing = sanitiseBriefing({
+            title: item.title,
+            summary: enriched.summary,
+            atos_strategic_value: enriched.atos_strategic_value,
+            outreach_icebreaker_text: enriched.outreach_icebreaker_text,
+            url: item.url,
+            urlHash,
             timestamp: now,
             sort_key: now,
             published_at: item.pubDate || new Date().toISOString(),
             status: 'active',
             isVerified: false,
-            workerSecret: WORKER_SECRET,
             ...(embedding.length > 0 ? { embedding } : {}),
-        };
+        });
 
         await db.collection('Live_Briefing_Feed').doc(docId).set(briefing);
         console.log(`✅ Saved: ${item.title}`);
@@ -414,6 +458,54 @@ async function startServer() {
                 config: { temperature: 0.7 },
             });
             const text = llmResponse.text;
+            responseCache.set(cacheKey, { text, expiresAt: Date.now() + CACHE_TTL_MS });
+            res.json({ text });
+        } catch (error: any) {
+            res.status(500).json({ error: error.message || 'AI service failed' });
+        }
+    });
+
+    /**
+     * Unified AI endpoint — consolidates /api/gemini (RAG) and /api/generate (direct).
+     *
+     * Body: { prompt: string, useRag?: boolean, json?: boolean }
+     *   useRag  — when true, runs the RAG / vector-search flow; default: false.
+     *   json    — when true, instructs Gemini to return raw JSON (no markdown fences)
+     *             using responseMimeType: 'application/json'.
+     *
+     * Google best-practice note: using responseMimeType eliminates the need for
+     * client-side fence-stripping for endpoints that always return JSON.
+     */
+    app.post('/api/ai', authenticate, limiter, async (req, res) => {
+        const { prompt, useRag = false, json: expectJson = false } = req.body;
+        if (!prompt) return res.status(400).json({ error: 'Prompt required' });
+
+        const cacheKey = getCacheKey(`${useRag}:${expectJson}:${prompt}`);
+        const cached = responseCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+            return res.json({ text: cached.text });
+        }
+
+        try {
+            let text: string;
+
+            if (useRag) {
+                const response = await atosGoNextFlow(prompt);
+                if (typeof response === 'string' && response.startsWith('Librarian Error:')) {
+                    return res.status(500).json({ error: response });
+                }
+                text = response;
+            } else {
+                const genConfig: Record<string, unknown> = { temperature: 0.7 };
+                if (expectJson) genConfig.responseMimeType = 'application/json';
+                const llmResponse = await ai.generate({
+                    model: 'googleai/gemini-2.5-flash',
+                    prompt,
+                    config: genConfig,
+                });
+                text = llmResponse.text;
+            }
+
             responseCache.set(cacheKey, { text, expiresAt: Date.now() + CACHE_TTL_MS });
             res.json({ text });
         } catch (error: any) {

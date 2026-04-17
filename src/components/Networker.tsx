@@ -127,11 +127,8 @@ export default function Networker({ user }: NetworkerProps) {
       const anchor = ATOS_ANCHORS[newAnchorIndex];
       const style = ICEBREAKER_STYLES[newStyleIndex];
 
-      const stream = await geminiService.generateDynamicIcebreakerStream(currentLead, liveUpdates, anchor, style);
-      
-      for await (const chunk of stream) {
-        setDraftIcebreaker(prev => prev + chunk.text);
-      }
+      const icebreaker = await geminiService.generateDynamicIcebreaker(currentLead, liveUpdates, anchor, style);
+      setDraftIcebreaker(icebreaker);
     } catch (error) {
       console.error('Failed to generate icebreaker', error);
     } finally {

@@ -318,33 +318,22 @@ export default function AtosIntel({ user }: AtosIntelProps) {
         return newHistory;
       });
 
-      // 3. Gemini API stream call
-      console.log('[AtosIntel] Step 3: Calling Gemini API stream...');
-      let stream: AsyncGenerator<any, void, unknown>;
+      // 3. Gemini API call
+      console.log('[AtosIntel] Step 3: Calling Gemini API...');
+      let aiResponse: string;
       try {
-        stream = await geminiService.askAtosIntelStream(userQuery, docs, ragContext);
-        console.log('[AtosIntel] Gemini stream started successfully');
+        aiResponse = await geminiService.askAtosIntel(userQuery, ragContext);
+        console.log('[AtosIntel] Gemini response received');
       } catch (apiError: any) {
         console.error('[AtosIntel] ❌ Gemini API call failed:', apiError?.message || apiError);
-        console.error('[AtosIntel] API error code:', apiError?.code);
-        console.error('[AtosIntel] API error status:', apiError?.status);
-        console.error('[AtosIntel] API error details:', apiError);
         throw new Error(`[API Error] ${apiError?.message || 'Failed to call Gemini API'}`);
       }
-      
+
       setChatHistory(prev => {
         const newHistory = [...prev];
-        newHistory[newHistory.length - 1] = { role: 'ai', text: '' };
+        newHistory[newHistory.length - 1] = { role: 'ai', text: aiResponse };
         return newHistory;
       });
-
-      for await (const chunk of stream) {
-        setChatHistory(prev => {
-          const newHistory = [...prev];
-          newHistory[newHistory.length - 1].text += chunk.text;
-          return newHistory;
-        });
-      }
       console.log('[AtosIntel] ✅ Response completed successfully');
     } catch (error: any) {
       console.error('[AtosIntel] ❌ Error in handleAsk:', error?.message || error);
@@ -403,39 +392,15 @@ export default function AtosIntel({ user }: AtosIntelProps) {
     
     try {
       const script = await geminiService.generatePodcastScript(docs, liveUpdates);
-      const base64Audio = await geminiService.generatePodcastAudio(script);
-      
-      // Remove status message
+
+      // Audio playback via Gemini TTS is not yet available in this deployment.
+      // Display the generated script in the chat as a text briefing instead.
       setChatHistory(prev => prev.filter(msg => !msg.isStatus));
-
-      // Stop any current audio
-      stopAudio();
-
-      // Initialize AudioContext if needed
-      if (!audioContextRef.current) {
-        audioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
-      }
-
-      const audioData = atob(base64Audio);
-      const arrayBuffer = new ArrayBuffer(audioData.length);
-      const view = new Uint8Array(arrayBuffer);
-      for (let i = 0; i < audioData.length; i++) {
-        view[i] = audioData.charCodeAt(i);
-      }
-
-      // Gemini TTS returns raw PCM 16-bit little-endian
-      const pcm16 = new Int16Array(arrayBuffer);
-      const float32 = new Float32Array(pcm16.length);
-      for (let i = 0; i < pcm16.length; i++) {
-        float32[i] = pcm16[i] / 32768.0;
-      }
-
-      const audioBuffer = audioContextRef.current.createBuffer(1, float32.length, 24000);
-      audioBuffer.getChannelData(0).set(float32);
-
-      setAudioDuration(audioBuffer.duration);
-      playBuffer(audioBuffer);
-      
+      setChatHistory(prev => [
+        ...prev,
+        { role: 'ai', text: script.replace(/<[^>]*>/g, '').replace(/</g, '').trim() },
+      ]);
+      toast('Audio generation is coming soon. Showing text script.', { icon: '🎙️' });
     } catch (error) {
       console.error(error);
       const message = error instanceof Error ? error.message : 'Failed to generate briefing.';
