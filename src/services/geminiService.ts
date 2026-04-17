@@ -21,7 +21,7 @@ export const geminiService = {
   // Core Atos Intel Q&A (RAG — vector search)
   // ---------------------------------------------------------------------------
 
-  async askAtosIntel(query: string, _docs: KnowledgeDoc[], ragContext?: string): Promise<string> {
+  async askAtosIntel(query: string, ragContext?: string): Promise<string> {
     const ragContextText = ragContext ? `\n\nRelevant Context from Vector Search:\n${ragContext}` : '';
     const prompt =
       `You are an expert Atos sales engineer. Answer the following question strictly based on ` +

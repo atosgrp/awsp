@@ -322,7 +322,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
       console.log('[AtosIntel] Step 3: Calling Gemini API...');
       let aiResponse: string;
       try {
-        aiResponse = await geminiService.askAtosIntel(userQuery, docs, ragContext);
+        aiResponse = await geminiService.askAtosIntel(userQuery, ragContext);
         console.log('[AtosIntel] Gemini response received');
       } catch (apiError: any) {
         console.error('[AtosIntel] ❌ Gemini API call failed:', apiError?.message || apiError);
@@ -398,7 +398,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
       setChatHistory(prev => prev.filter(msg => !msg.isStatus));
       setChatHistory(prev => [
         ...prev,
-        { role: 'ai', text: script.replace(/<[^>]*>/g, '').trim() },
+        { role: 'ai', text: script.replace(/<[^>]*>/g, '').replace(/</g, '').trim() },
       ]);
       toast('Audio generation is coming soon. Showing text script.', { icon: '🎙️' });
     } catch (error) {

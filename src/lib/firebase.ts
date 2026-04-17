@@ -39,6 +39,10 @@ import {
 // before running a dev server or production build.
 
 function requireEnv(key: string): string {
+  // Vite replaces import.meta.env.* at build time but does not allow dynamic
+  // string-key access via the typed ImportMetaEnv interface.  The cast to
+  // Record<string, string | undefined> is intentional so we can centralise the
+  // "fail fast" validation in a single helper instead of repeating it per-key.
   const value = (import.meta.env as Record<string, string | undefined>)[key];
   if (!value) {
     throw new Error(
