@@ -3,7 +3,9 @@ import {
   Auth,
   getAuth, 
   GoogleAuthProvider, 
-  signInWithPopup, 
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   setPersistence, 
   browserLocalPersistence,
   signOut,
@@ -102,10 +104,53 @@ export async function initializeFirebase(): Promise<void> {
 // authService.processAuthenticatedUser, which is called by AuthContext after
 // onAuthStateChanged fires.  Keeping the two concerns separate means the rule
 // is defined exactly once and cannot silently diverge.
+
+/**
+ * Returns true when running on a mobile device.
+ *
+ * signInWithPopup opens a new browser window and uses sessionStorage to pass
+ * state between the popup and the opener.  On mobile Chrome (and other mobile
+ * browsers) Chrome's storage-partitioning feature can isolate that
+ * sessionStorage so the opener cannot read it, producing the error:
+ *   "Unable to process request due to missing initial state"
+ * Using signInWithRedirect avoids the cross-window sessionStorage dependency
+ * because the entire flow happens inside a single browser tab.
+ *
+ * Detection uses W3C touch-capability and viewport width rather than
+ * user-agent sniffing so it keeps working regardless of UA strings.
+ */
+const isMobileDevice = (): boolean => {
+  const hasTouch =
+    navigator.maxTouchPoints > 1 ||
+    ('ontouchstart' in window);
+  const narrowViewport = window.innerWidth <= 768;
+  return hasTouch && narrowViewport;
+};
+
 export const loginWithGoogle = async () => {
   await setPersistence(auth, browserLocalPersistence);
+  if (isMobileDevice()) {
+    // Redirect flow: the browser navigates to Google's auth page and back.
+    // signInWithRedirect resolves before the navigation happens, then the page
+    // reloads; handleRedirectResult() (called on app start) picks up the result.
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
+};
+
+/**
+ * Process the result of a signInWithRedirect flow.
+ *
+ * Should be called once on every app load so that the Firebase SDK can finish
+ * processing any pending redirect (mobile sign-in).  Returns the signed-in
+ * FirebaseUser when a redirect just completed, or null otherwise.
+ * Throws if the redirect result carries an error (e.g. the user denied access).
+ */
+export const handleRedirectResult = async (): Promise<FirebaseUser | null> => {
+  const result = await getRedirectResult(auth);
+  return result?.user ?? null;
 };
 
 let _cachedToken: string | null = null;

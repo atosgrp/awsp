@@ -29,7 +29,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
-import { onAuthStateChanged, auth } from '../lib/firebase';
+import { onAuthStateChanged, auth, handleRedirectResult } from '../lib/firebase';
 import {
   loginWithGoogleAuth,
   logoutAuth,
@@ -74,6 +74,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Each async callback captures its own generation value; if a newer event
     // has fired by the time the async work resolves, the callback is a no-op.
     let generation = 0;
+
+    // Process any pending redirect result from a mobile signInWithRedirect flow.
+    // getRedirectResult() resolves immediately (with null) when there is no
+    // pending redirect, so calling it on every load is safe and cheap.
+    // Errors here (e.g. user denied access) are caught and logged; the
+    // onAuthStateChanged listener remains the authoritative source of truth for
+    // the resulting auth state.
+    handleRedirectResult().catch((err: any) => {
+      if (!isMounted) return;
+      console.warn('[AuthContext] getRedirectResult error:', err?.code ?? err?.message ?? err);
+      // If we are still in the loading state (no auth event yet), transition to
+      // unauthenticated so the user sees the login page rather than a spinner.
+      setAuthState(prev => prev.status === 'loading' ? { status: 'unauthenticated' } : prev);
+    });
 
     let authUnsubscribe: () => void = () => undefined;
     try {
