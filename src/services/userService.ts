@@ -4,9 +4,10 @@
  * Handles all CRUD operations on the `users` Firestore collection.
  * Authentication / session management lives in authService.
  *
- * Users are created directly in `users/{email}` by admins with status='invited'.
- * On first login the server updates the document with the Firebase Auth uid,
- * sets status='active', and assigns custom JWT claims.
+ * Users are added by admins via the /api/auth/add-user endpoint which creates
+ * both a Firebase Auth account and a `users/{email}` document (status='invited').
+ * On first login the server updates the document with status='active' and assigns
+ * custom JWT claims.
  */
 
 import { User } from '../types';
@@ -15,7 +16,6 @@ import {
   auth,
   doc,
   collection,
-  getDoc,
   setDoc,
   getDocs,
   deleteDoc,
@@ -102,10 +102,11 @@ export async function deleteUser(userId: string): Promise<void> {
 }
 
 /**
- * Add a new user to the `users` collection with status='invited'.
- * The document is keyed by the user's email address.
- * The user will be able to log in once they authenticate via Google;
- * the provision-user endpoint will activate the account on first sign-in.
+ * Add a new user via the server-side /api/auth/add-user endpoint.
+ *
+ * The server creates both a Firebase Auth account and a `users` Firestore
+ * document (status='invited') so the user can log in immediately after being
+ * added by an admin.
  */
 export async function addUser(
   email: string,
@@ -113,31 +114,23 @@ export async function addUser(
   firstName: string,
   lastName: string,
   preferredName: string,
-  authorizedBy: string,
 ): Promise<void> {
-  const normalizedEmail = email.toLowerCase().trim();
-  try {
-    const userDocRef = doc(db, 'users', normalizedEmail);
-    const existing = await getDoc(userDocRef);
-    if (existing.exists()) {
-      throw new Error('User with this email is already authorized.');
-    }
-    const now = Date.now();
-    await setDoc(userDocRef, {
-      email: normalizedEmail,
-      firstName,
-      lastName,
-      preferredName,
-      displayName: `${firstName} ${lastName}`.trim() || null,
-      role,
-      status: 'invited',
-      uid: null,
-      authorizedBy,
-      authorizedAt: now,
-      createdAt: now,
-      lastActive: null,
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${normalizedEmail}`);
+  const token = await getIdToken();
+  if (!token) throw new Error('Failed to retrieve authentication token. Please refresh the page or contact support.');
+  const res = await fetch('/api/auth/add-user', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ email, role, firstName, lastName, preferredName }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { error?: string };
+    handleFirestoreError(
+      new Error(body?.error ?? `Failed to add user (HTTP ${res.status})`),
+      OperationType.WRITE,
+      `users/${email.toLowerCase().trim()}`,
+    );
   }
 }
