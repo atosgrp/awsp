@@ -68,12 +68,17 @@ service cloud.firestore {
 
     match /users/{userId} {
       // Any authenticated user can read their own document; admins can read all.
-      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      // The second clause (resource.data.uid) handles email-keyed documents where
+      // the document ID is the user's email rather than their Firebase Auth uid.
+      allow read: if isAuthenticated() && (request.auth.uid == userId || resource.data.uid == request.auth.uid || isAdmin());
       // Only admins can create user records (whitelist-based access control).
       allow create: if isAdmin();
       // Admins can update any field; users can update their own profile fields
       // but cannot change their own role or status.
-      allow update: if isAdmin() || (request.auth.uid == userId && request.resource.data.role == resource.data.role);
+      allow update: if isAdmin() || (
+        (request.auth.uid == userId || resource.data.uid == request.auth.uid) &&
+        request.resource.data.role == resource.data.role
+      );
       allow delete: if isAdmin();
     }
 
