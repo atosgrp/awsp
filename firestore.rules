@@ -33,14 +33,17 @@ service cloud.firestore {
     // token-propagation race).
     //
     // Migration fallback: also accepts sessions established before the custom-
-    // claim deploy by checking whether users/{uid} already exists.  Remove the
-    // exists() branch once all active users have re-authenticated at least once
-    // after the deploy.
+    // claim deploy by checking whether a user document exists keyed by either
+    // the Firebase Auth UID (legacy bootstrap admins) or the user's email
+    // (admin-invited users created via /api/auth/add-user).  Remove the
+    // exists() branches once all active users have re-authenticated at least
+    // once after the deploy.
     function isVerifiedUser() {
       return isAuthenticated() && (
         isBootstrapAdmin() ||
         request.auth.token.verified == true ||
-        exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        exists(/databases/$(database)/documents/users/$(request.auth.token.email))
       );
     }
 
