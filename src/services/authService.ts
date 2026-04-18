@@ -20,6 +20,8 @@ import {
   doc,
   onSnapshot,
   db,
+  waitForTokenPropagation,
+  clearTokenCache,
 } from '../lib/firebase';
 
 /**
@@ -98,6 +100,9 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
   // claims are not available until the next automatic refresh (~1 hour later).
   try {
     await firebaseUser.getIdToken(/* forceRefresh */ true);
+    // Invalidate the module-level token cache so the next API call fetches the
+    // new token (with verified: true and role claims) rather than the stale one.
+    clearTokenCache();
   } catch (claimRefreshError: any) {
     // Non-fatal: the user is already authenticated.  Firestore rules will fall
     // back to the legacy exists() check during the migration window.
@@ -106,6 +111,15 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
       claimRefreshError?.code ?? claimRefreshError,
     );
   }
+
+  // Wait for the Firestore backend to accept the refreshed token before
+  // returning to the caller.  There is a brief propagation window (50–500 ms)
+  // between getIdToken(true) and the point at which Firestore security rules
+  // honour the new custom claims (verified: true, role).  Without this wait,
+  // the first Firestore request after sign-in (e.g. listing the demos
+  // collection) can arrive while the backend still enforces the old token,
+  // producing a permission-denied error for non-bootstrapped users.
+  await waitForTokenPropagation(firebaseUser.uid);
 
   return userData;
 }

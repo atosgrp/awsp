@@ -137,6 +137,17 @@ export const getIdToken = async () => {
 };
 
 /**
+ * Invalidate the cached ID token so the next getIdToken() call fetches a
+ * fresh token from the Firebase Auth SDK.  Must be called after any
+ * force-refresh (getIdToken(true)) so that the new token — which carries
+ * updated custom claims — is used immediately for subsequent API requests.
+ */
+export function clearTokenCache(): void {
+  _cachedToken = null;
+  _tokenExpiresAt = 0;
+}
+
+/**
  * Verify that the most recently refreshed token is accepted by Firestore.
  *
  * After getIdToken(true) the Firebase Auth SDK has a fresh JWT, but there is a
