@@ -70,7 +70,7 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{userId} {
-      // Any authenticated user can read their own document; admins can read all.
+      // Users can only read their own document; admins can read all.
       // The second clause (resource.data.uid) handles email-keyed documents where
       // the document ID is the user's email rather than their Firebase Auth uid.
       allow read: if isAuthenticated() && (request.auth.uid == userId || resource.data.uid == request.auth.uid || isAdmin());
@@ -86,7 +86,7 @@ service cloud.firestore {
     }
 
     match /Audit_Logs/{logId} {
-      allow read: if isAdmin();
+      allow read: if isAuthenticated();
       // Admins can create audit log entries from the client.
       // Server-side writes via the Admin SDK bypass these rules entirely.
       allow create: if isAdmin();
@@ -95,37 +95,37 @@ service cloud.firestore {
     }
 
     match /demos/{demoId} {
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       allow write: if isAdmin();
     }
 
     match /runs/{runId} {
-      allow read: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow read: if isAuthenticated();
       allow create: if isVerifiedUser() && request.resource.data.userId == request.auth.uid;
       allow update, delete: if isAdmin();
     }
 
     match /Next26_Leads/{leadId} {
-      allow read: if isVerifiedUser() && (resource.data.atosOwnerId == request.auth.uid || isAdmin());
+      allow read: if isAuthenticated();
       allow create: if isVerifiedUser() && request.resource.data.atosOwnerId == request.auth.uid;
       allow update, delete: if isVerifiedUser() && (resource.data.atosOwnerId == request.auth.uid || isAdmin());
     }
 
     match /Next26_Photos/{photoId} {
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       allow create: if isVerifiedUser() && request.resource.data.ownerId == request.auth.uid;
       allow update, delete: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isAdmin());
     }
 
     match /Next26_BingoBoards/{boardId} {
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       allow create: if isVerifiedUser() && request.resource.data.userId == request.auth.uid && boardId == request.auth.uid;
       allow update: if isVerifiedUser() && resource.data.userId == request.auth.uid;
       allow delete: if isAdmin();
     }
 
     match /Next26_Knowledge/{docId} {
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       allow create: if isAdmin();
       // Updates from the Firebase Admin SDK (server-side workers) bypass these
       // rules entirely, so the workerSecret check has been removed.  Client-side
@@ -135,14 +135,14 @@ service cloud.firestore {
     }
 
     match /team_pins/{pinId} {
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       allow create: if isVerifiedUser() && request.auth.uid == pinId;
       allow update: if isVerifiedUser() && resource.data.userId == request.auth.uid;
       allow delete: if isVerifiedUser() && (resource.data.userId == request.auth.uid || isAdmin());
     }
 
     match /Live_Briefing_Feed/{briefingId} {
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       // All writes from the ingestion worker go through the Firebase Admin SDK,
       // which bypasses these rules.  Client-side writes require admin role.
       allow create, update: if isAdmin();
@@ -150,14 +150,15 @@ service cloud.firestore {
     }
 
     match /audio_briefs/{briefId} {
-      // Authenticated users can read brief metadata (audio is served via the server proxy).
+      // Any authenticated user can read brief metadata (audio is served via the server proxy).
       // All writes happen server-side via the Admin SDK.
-      allow read: if isVerifiedUser();
+      allow read: if isAuthenticated();
       allow write: if false;
     }
 
     match /Moderation_Logs/{logId} {
-      allow read, create: if isAdmin();
+      allow read: if isAuthenticated();
+      allow create: if isAdmin();
     }
 
     match /System_Config/{configId} {
