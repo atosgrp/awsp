@@ -20,6 +20,12 @@ service firebase.storage {
       allow write: if isAdmin();
     }
 
+    // Pre-recorded audio briefs (served via server-side proxy; direct client access not needed)
+    match /audio_briefs/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
     // Photos (if any are moved to storage later)
     match /photos/{allPaths=**} {
       allow read: if isAuthenticated();

@@ -140,6 +140,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /audio_briefs/{briefId} {
+      // Authenticated users can read brief metadata (audio is served via the server proxy).
+      // All writes happen server-side via the Admin SDK.
+      allow read: if isVerifiedUser();
+      allow write: if false;
+    }
+
     match /Moderation_Logs/{logId} {
       allow read, create: if isAdmin();
     }

@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp, cert } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { getStorage } from 'firebase-admin/storage';
 import { createHash } from 'crypto';
 import express from 'express';
 import path from 'path';
@@ -11,7 +12,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Modality } from '@google/genai';
 import { XMLParser } from 'fast-xml-parser';
 import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './src/lib/embeddingConfig.js';
 
@@ -374,6 +375,208 @@ async function runIngestion(): Promise<void> {
     }
 
     console.log('✅ Ingestion complete.');
+}
+
+// -----------------------------------------------------------------------
+// Audio Brief Generation (4-hourly pre-recorded briefings)
+// -----------------------------------------------------------------------
+
+const AUDIO_BRIEFS_COLLECTION = 'audio_briefs';
+const AUDIO_BRIEF_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
+
+/**
+ * Wrap raw L16 PCM bytes (24 kHz, 16-bit, mono) in a WAV container so that
+ * the browser's Web Audio API can decode it with decodeAudioData().
+ */
+function createWavBuffer(pcmData: Buffer, sampleRate = 24000): Buffer {
+    const numChannels = 1;
+    const bitsPerSample = 16;
+    const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+    const blockAlign = numChannels * (bitsPerSample / 8);
+    const dataSize = pcmData.length;
+    const wavBuffer = Buffer.alloc(44 + dataSize);
+
+    wavBuffer.write('RIFF', 0, 'ascii');
+    wavBuffer.writeUInt32LE(36 + dataSize, 4);
+    wavBuffer.write('WAVE', 8, 'ascii');
+    wavBuffer.write('fmt ', 12, 'ascii');
+    wavBuffer.writeUInt32LE(16, 16);
+    wavBuffer.writeUInt16LE(1, 20);       // PCM
+    wavBuffer.writeUInt16LE(numChannels, 22);
+    wavBuffer.writeUInt32LE(sampleRate, 24);
+    wavBuffer.writeUInt32LE(byteRate, 28);
+    wavBuffer.writeUInt16LE(blockAlign, 32);
+    wavBuffer.writeUInt16LE(bitsPerSample, 34);
+    wavBuffer.write('data', 36, 'ascii');
+    wavBuffer.writeUInt32LE(dataSize, 40);
+    pcmData.copy(wavBuffer, 44);
+    return wavBuffer;
+}
+
+/**
+ * Generate an audio brief from the latest live updates, store the WAV file in
+ * Firebase Storage, and record the metadata in the audio_briefs Firestore
+ * collection.  Skips generation if a brief with identical content already exists.
+ */
+async function generateAudioBrief(): Promise<string> {
+    console.log('🎙️  Starting audio brief generation...');
+
+    const storageBucketName = process.env.VITE_FIREBASE_STORAGE_BUCKET;
+    if (!storageBucketName) {
+        throw new Error('VITE_FIREBASE_STORAGE_BUCKET is not configured — cannot store audio brief.');
+    }
+
+    // 1. Fetch the latest active live updates
+    const updatesSnap = await db.collection('Live_Briefing_Feed')
+        .where('status', '==', 'active')
+        .orderBy('sort_key', 'desc')
+        .limit(10)
+        .get();
+
+    const updates = updatesSnap.docs.map(d => ({ id: d.id, ...d.data() })) as Array<Record<string, unknown> & { id: string }>;
+    const updateIds = updates.map(u => u.id);
+
+    // 2. Compute content hash — skip if content is unchanged
+    const contentHash = createHash('md5').update(JSON.stringify(updateIds)).digest('hex');
+    const existingSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+        .where('contentHash', '==', contentHash)
+        .where('status', '==', 'active')
+        .limit(1)
+        .get();
+    if (!existingSnap.empty) {
+        const existingId = existingSnap.docs[0].id;
+        console.log(`ℹ️  Audio brief already exists for this content set (${existingId}).`);
+        return existingId;
+    }
+
+    // 3. Generate SSML podcast script
+    const liveUpdatesText = updates.length > 0
+        ? `\n\nLive Google Updates:\n${JSON.stringify(updates.map(u => ({
+            title: u['title'],
+            summary: u['summary'],
+            atos_strategic_value: u['atos_strategic_value'],
+        })))}`
+        : '';
+
+    const scriptPrompt =
+        `When I click 'Audio Brief,' do not just summarize the text. Write a spoken-word script. ` +
+        `Use SSML to ensure the voice emphasizes the 'Atos So-What' and pauses naturally between news items. ` +
+        `Ensure the output is a clean audio-ready stream, free of any visible markdown symbols.\n\n` +
+        `CRITICAL RULES:\n` +
+        `1. Strip Markdown: Never include **, *, #, or - in the final text passed to the audio engine.\n` +
+        `2. SSML Conversion: Wrap important Atos messaging in <emphasis level="moderate"> or <emphasis level="strong"> tags.\n` +
+        `3. Pauses: Insert <break time="500ms"/> between distinct topics and <break time="200ms"/> after commas.\n` +
+        `4. Sentence Variation: Use <prosody rate="medium" pitch="default"> for general news.\n` +
+        `5. The Intro: Start with a 1-second silence (<break time="1s"/>), then: "Welcome back, Atos Team. ` +
+        `Here is your Google Next briefing for ${new Date().toLocaleDateString('en-US')}."\n` +
+        `6. The Bridge: Use transition phrases like "Moving on to..." or "Interestingly, Google also announced..."\n` +
+        `7. Do NOT read out any metadata, file names, upload dates, JSON keys, or raw data structures.\n` +
+        `8. Weave in the "Live Google Updates" seamlessly as breaking news or fresh context.\n` +
+        `9. Wrap the entire output in <speak> tags.\n` +
+        `10. Keep the total script under 600 words to ensure a concise brief.\n` +
+        liveUpdatesText;
+
+    const scriptResult = await genkitAI.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: [{ role: 'user', parts: [{ text: scriptPrompt }] }],
+    });
+
+    let script = scriptResult.text || '';
+    script = script.replace(/\*\*/g, '').replace(/\*/g, '').replace(/#/g, '').replace(/`/g, '');
+    // Ensure the script is properly wrapped in <speak>...</speak> tags
+    if (!script.includes('<speak>')) {
+        script = `<speak>${script}</speak>`;
+    } else if (!script.includes('</speak>')) {
+        script = `${script}</speak>`;
+    }
+    console.log(`📝 Script generated (${script.length} chars).`);
+
+    // 4. Convert script to speech via Gemini TTS
+    const ttsResult = await genkitAI.models.generateContent({
+        model: 'gemini-2.5-flash-preview-tts',
+        contents: [{ parts: [{ text: script }] }],
+        config: {
+            responseModalities: [Modality.AUDIO],
+            speechConfig: {
+                voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: 'Aoede' },
+                },
+            },
+        } as Record<string, unknown>,
+    });
+
+    const base64Audio = ttsResult.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    const mimeType: string = ttsResult.candidates?.[0]?.content?.parts?.[0]?.inlineData?.mimeType ?? 'audio/pcm';
+    if (!base64Audio) {
+        throw new Error('No audio data returned from Gemini TTS API.');
+    }
+    console.log(`🔊 TTS audio received (${base64Audio.length} base64 chars, mime: ${mimeType}).`);
+
+    // 5. Wrap raw PCM in a WAV container so the browser can decode it
+    const pcmBuffer = Buffer.from(base64Audio, 'base64');
+    // Extract sample rate from mime type if present (e.g. "audio/pcm;rate=24000")
+    const rateMatch = mimeType.match(/rate=(\d+)/);
+    const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+    const wavBuffer = mimeType.includes('pcm') ? createWavBuffer(pcmBuffer, sampleRate) : pcmBuffer;
+
+    // 6. Upload WAV to Firebase Storage
+    const now = Date.now();
+    const docId = `brief-${now}`;
+    const storagePath = `audio_briefs/${docId}.wav`;
+    const bucket = getStorage().bucket(storageBucketName);
+    await bucket.file(storagePath).save(wavBuffer, {
+        metadata: { contentType: 'audio/wav' },
+    });
+    console.log(`☁️  Audio uploaded to gs://${storageBucketName}/${storagePath}`);
+
+    // 7. Archive any existing active briefs
+    const activeSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+        .where('status', '==', 'active')
+        .get();
+    if (!activeSnap.empty) {
+        const archiveBatch = db.batch();
+        activeSnap.docs.forEach(d => archiveBatch.update(d.ref, { status: 'archived' }));
+        await archiveBatch.commit();
+        console.log(`📦 Archived ${activeSnap.size} previous brief(s).`);
+    }
+
+    // 8. Save metadata to Firestore
+    const expiresAt = now + 24 * 60 * 60 * 1000; // 24-hour TTL
+    await db.collection(AUDIO_BRIEFS_COLLECTION).doc(docId).set({
+        storagePath,
+        generatedAt: now,
+        updatesIncluded: updateIds,
+        expiresAt,
+        contentHash,
+        status: 'active',
+        mimeType: 'audio/wav',
+    });
+
+    console.log(`✅ Audio brief saved: ${docId}`);
+    return docId;
+}
+
+/**
+ * Only generate a new brief if there is no active brief younger than
+ * AUDIO_BRIEF_INTERVAL_MS.  This prevents duplicate generation when
+ * multiple server instances are running (e.g. Cloud Run auto-scaling).
+ */
+async function maybeGenerateAudioBrief(): Promise<void> {
+    try {
+        const cutoff = Date.now() - AUDIO_BRIEF_INTERVAL_MS;
+        const recentSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+            .where('status', '==', 'active')
+            .where('generatedAt', '>', cutoff)
+            .limit(1)
+            .get();
+        if (!recentSnap.empty) {
+            console.log('ℹ️  Recent audio brief found — skipping scheduled generation.');
+            return;
+        }
+        await generateAudioBrief();
+    } catch (err: any) {
+        console.error('❌ Scheduled audio brief generation failed:', err.message);
+    }
 }
 
 async function startServer() {
@@ -785,6 +988,116 @@ async function startServer() {
         runIngestion().catch((err: any) => console.error('❌ Background ingestion failed:', err.message));
     });
 
+    // -----------------------------------------------------------------------
+    // Audio Brief endpoints
+    // -----------------------------------------------------------------------
+
+    /**
+     * POST /api/audio-brief/generate
+     * Admin-only manual trigger for audio brief generation.
+     * Returns immediately and runs generation in the background.
+     */
+    app.post('/api/audio-brief/generate', authenticate, limiter, async (req: any, res) => {
+        // Verify admin role
+        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
+        if (!callerIsBootstrapAdmin) {
+            try {
+                const userDoc = await db.collection('users').doc(req.user.uid).get();
+                const role = userDoc.exists ? userDoc.data()?.role : null;
+                if (role !== 'admin') {
+                    return res.status(403).json({ error: 'Admin access required' });
+                }
+            } catch {
+                return res.status(403).json({ error: 'Could not verify admin role' });
+            }
+        }
+
+        res.json({ status: 'started' });
+
+        generateAudioBrief().catch((err: any) =>
+            console.error('❌ Manual audio brief generation failed:', err.message)
+        );
+    });
+
+    /**
+     * GET /api/audio-brief/latest
+     * Returns metadata of the most recent active audio brief (no audio bytes).
+     */
+    app.get('/api/audio-brief/latest', authenticate, limiter, async (_req, res) => {
+        try {
+            const snap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+                .where('status', '==', 'active')
+                .orderBy('generatedAt', 'desc')
+                .limit(1)
+                .get();
+
+            if (snap.empty) {
+                return res.status(404).json({ error: 'No audio brief available' });
+            }
+
+            const doc = snap.docs[0];
+            const data = doc.data();
+            res.json({
+                id: doc.id,
+                generatedAt: data.generatedAt,
+                updatesIncluded: data.updatesIncluded ?? [],
+                expiresAt: data.expiresAt,
+                status: data.status,
+                mimeType: data.mimeType ?? 'audio/wav',
+            });
+        } catch (err: any) {
+            console.error('❌ /api/audio-brief/latest error:', err.message);
+            res.status(500).json({ error: err.message || 'Failed to fetch audio brief' });
+        }
+    });
+
+    /**
+     * GET /api/audio-brief/audio/:id
+     * Streams the WAV audio file for the specified brief from Firebase Storage.
+     */
+    app.get('/api/audio-brief/audio/:id', authenticate, limiter, async (req, res) => {
+        const { id } = req.params;
+
+        // Validate id format to prevent path traversal
+        if (!/^brief-\d+$/.test(id)) {
+            return res.status(400).json({ error: 'Invalid audio brief ID' });
+        }
+
+        try {
+            const docSnap = await db.collection(AUDIO_BRIEFS_COLLECTION).doc(id).get();
+            if (!docSnap.exists) {
+                return res.status(404).json({ error: 'Audio brief not found' });
+            }
+
+            const { storagePath, mimeType } = docSnap.data() as { storagePath: string; mimeType: string };
+            if (!storagePath) {
+                return res.status(404).json({ error: 'Audio file path not found' });
+            }
+
+            const storageBucketName = process.env.VITE_FIREBASE_STORAGE_BUCKET;
+            if (!storageBucketName) {
+                return res.status(500).json({ error: 'Storage not configured' });
+            }
+
+            const bucket = getStorage().bucket(storageBucketName);
+            const file = bucket.file(storagePath);
+            const [exists] = await file.exists();
+            if (!exists) {
+                return res.status(404).json({ error: 'Audio file not found in storage' });
+            }
+
+            const [metadata] = await file.getMetadata();
+            res.setHeader('Content-Type', mimeType || 'audio/wav');
+            if (metadata.size) res.setHeader('Content-Length', String(metadata.size));
+            res.setHeader('Cache-Control', 'private, max-age=14400'); // cache 4 hours
+
+            file.createReadStream().pipe(res);
+        } catch (err: any) {
+            console.error(`❌ /api/audio-brief/audio/${id} error:`, err.message);
+            res.status(500).json({ error: err.message || 'Failed to serve audio' });
+        }
+    });
+
     if (process.env.NODE_ENV === 'production') {
         const distPath = path.resolve(__dirname); 
         app.use(express.static(distPath));
@@ -793,6 +1106,16 @@ async function startServer() {
 
     app.listen(Number(PORT), '0.0.0.0', () => {
         console.log(`🚀 Engine running on port ${PORT}`);
+
+        // Schedule 4-hourly audio brief generation.
+        // On startup, check whether a recent brief exists and generate one if not.
+        if (process.env.VITE_FIREBASE_STORAGE_BUCKET) {
+            maybeGenerateAudioBrief();
+            setInterval(maybeGenerateAudioBrief, AUDIO_BRIEF_INTERVAL_MS);
+            console.log('⏰ Audio brief scheduler started (4-hour interval).');
+        } else {
+            console.warn('⚠️  VITE_FIREBASE_STORAGE_BUCKET not set — audio brief scheduler disabled.');
+        }
     });
 }
 
