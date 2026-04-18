@@ -202,20 +202,6 @@ export default function TeamRadar({ user }: TeamRadarProps) {
     return (Date.now() - timestamp) > 60 * 60 * 1000; // 60 minutes
   };
 
-  if (!user.email.endsWith('@atos.net') && !user.email.endsWith('@eviden.com')) {
-    return (
-      <div className="max-w-4xl mx-auto p-8 text-center">
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-8">
-          <MapPin size={48} className="mx-auto text-red-500 mb-4" />
-          <h2 className="text-2xl font-medium text-red-800 mb-2">Access Restricted</h2>
-          <p className="text-red-700">
-            Team Radar is only available to users with an @atos.net or @eviden.com email address for security and privacy reasons.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   if (loadError) {
     return <div className="p-8 text-center text-red-500">Error loading maps</div>;
   }
