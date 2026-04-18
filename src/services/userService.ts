@@ -116,7 +116,7 @@ export async function addUser(
   preferredName: string,
 ): Promise<void> {
   const token = await getIdToken();
-  if (!token) throw new Error('Failed to retrieve authentication token. Please log out and log back in.');
+  if (!token) throw new Error('Failed to retrieve authentication token. Please refresh the page or contact support.');
   const res = await fetch('/api/auth/add-user', {
     method: 'POST',
     headers: {
