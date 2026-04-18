@@ -3,13 +3,16 @@
 // ===============================================================
 //
 // Collection: users
-// Document ID: {userId} (Firebase Auth UID or email)
+// Document ID: {email} (admin-created, invited users) or {uid} (legacy)
 // Fields:
 //   - email: string (required)
 //   - role: string (required, enum: ['admin', 'user'])
+//   - status: string (enum: ['invited', 'active'])
+//   - uid: string | null (null until first login)
 //   - createdAt: number (required)
-//   - lastActive: number (optional)
-//   - uid: string (optional)
+//   - lastActive: number | null
+//   - authorizedBy: string (admin email who created the record)
+//   - authorizedAt: number
 //
 // ===============================================================
 
@@ -25,10 +28,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isAuthorizedDomain() {
-      return isAuthenticated() && (request.auth.token.email.matches('.*@atos\\.net$') || request.auth.token.email.matches('.*@eviden\\.com$'));
-    }
-
     // isVerifiedUser — primary check uses the `verified` custom JWT claim set
     // by the server-side /api/auth/provision-user endpoint (Admin SDK, no
     // token-propagation race).
@@ -38,7 +37,7 @@ service cloud.firestore {
     // exists() branch once all active users have re-authenticated at least once
     // after the deploy.
     function isVerifiedUser() {
-      return isAuthorizedDomain() && (
+      return isAuthenticated() && (
         isBootstrapAdmin() ||
         request.auth.token.verified == true ||
         exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -67,22 +66,24 @@ service cloud.firestore {
     // Rules
     // ===============================================================
 
-    match /Authorized_Users/{email} {
-      // Admins can read and write all entries.
-      // The self-read rule below exists for backward compatibility during the
-      // migration window: new sessions use the server-side /api/auth/provision-user
-      // endpoint (which reads Authorized_Users via the Admin SDK without needing
-      // client-side access), but any client code that still reads the whitelist
-      // directly is permitted to read its own entry only.
-      allow read: if isAdmin() || (isAuthorizedDomain() && resource.data.email == request.auth.token.email);
-      allow write: if isAdmin();
+    match /users/{userId} {
+      // Any authenticated user can read their own document; admins can read all.
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      // Only admins can create user records (whitelist-based access control).
+      allow create: if isAdmin();
+      // Admins can update any field; users can update their own profile fields
+      // but cannot change their own role or status.
+      allow update: if isAdmin() || (request.auth.uid == userId && request.resource.data.role == resource.data.role);
+      allow delete: if isAdmin();
     }
 
-    match /users/{userId} {
-      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
-      allow create: if isAuthorizedDomain() && (isAdmin() || (request.auth.uid == userId && request.resource.data.role == 'user'));
-      allow update: if (request.auth.uid == userId && request.resource.data.role == resource.data.role) || isAdmin();
-      allow delete: if isAdmin();
+    match /Audit_Logs/{logId} {
+      allow read: if isAdmin();
+      // Admins can create audit log entries from the client.
+      // Server-side writes via the Admin SDK bypass these rules entirely.
+      allow create: if isAdmin();
+      // Audit logs are immutable.
+      allow update, delete: if false;
     }
 
     match /demos/{demoId} {

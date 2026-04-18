@@ -22,8 +22,9 @@
  *    that arrived just afterwards (RC6).  Firebase Auth settles within a few
  *    hundred milliseconds for returning users; new users are handled by the
  *    normal sign-in flow.
- *  - Domain and whitelist enforcement lives exclusively in authService — not
- *    here and not in the sign-in helper.
+ *  - Authorization is purely whitelist-based (users collection).  Domain
+ *    restrictions have been removed; access is controlled entirely by whether
+ *    the user's email exists in the users collection with an authorized role.
  */
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
@@ -102,10 +103,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Transition to loading while we resolve the user document.
         if (isMounted) setAuthState({ status: 'loading' });
 
-        const email = (firebaseUser.email ?? '').toLowerCase();
-        const isAutoEnrollDomain =
-          email.endsWith('@atos.net') || email.endsWith('@eviden.com');
-
         try {
           const userData = await processAuthenticatedUser(firebaseUser);
 
@@ -115,7 +112,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setAuthState({ status: 'authenticated', user: userData });
 
           // Subscribe to live role / profile updates AFTER the initial load.
-          userUnsubscribe = subscribeToUser(firebaseUser.uid, (updatedData) => {
+          // Use userData.id (the Firestore doc ID) rather than firebaseUser.uid
+          // because new users are keyed by email, not uid, in the users collection.
+          userUnsubscribe = subscribeToUser(userData.id, (updatedData) => {
             // Ignore snapshots from a stale subscription generation (RC5).
             if (isStale()) return;
             if (updatedData) {
@@ -127,26 +126,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           console.error('[AuthContext] Auth processing failed:', error);
 
-          const isUnauthorized =
-            typeof error?.message === 'string' && error.message.startsWith('UNAUTHORIZED:');
-
-          if (isAutoEnrollDomain && !isUnauthorized) {
-            // Firestore read failed but domain is valid — allow access with
-            // a fallback profile so the user isn't locked out by a transient
-            // Firestore error.
-            setAuthState({
-              status: 'authenticated',
-              user: {
-                id: firebaseUser.uid,
-                email,
-                displayName: firebaseUser.displayName ?? 'Atos Colleague',
-                photoURL: firebaseUser.photoURL ?? '',
-                role: 'user',
-              } as User,
-            });
-          } else {
-            setAuthState({ status: 'denied', email });
-          }
+          // All access is whitelist-controlled; deny access for any failure
+          // (unauthorized or transient error) to protect the whitelist model.
+          setAuthState({ status: 'denied', email: (firebaseUser.email ?? '').toLowerCase() });
         }
       });
     } catch (err: any) {

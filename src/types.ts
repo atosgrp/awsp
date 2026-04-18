@@ -38,11 +38,17 @@ export interface User {
   id: string;
   email: string;
   role: 'admin' | 'user';
-  lastActive?: number;
+  status?: 'invited' | 'active';
+  uid?: string | null;
+  lastActive?: number | null;
   firstName?: string;
   lastName?: string;
+  preferredName?: string;
   displayName?: string;
   photoURL?: string;
+  createdAt?: number;
+  authorizedBy?: string;
+  authorizedAt?: number;
 }
 
 export interface Lead {

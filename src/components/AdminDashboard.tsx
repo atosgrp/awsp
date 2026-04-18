@@ -81,6 +81,9 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [isAddingUser, setIsAddingUser] = useState(false);
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'user'>('user');
+  const [newUserFirstName, setNewUserFirstName] = useState('');
+  const [newUserLastName, setNewUserLastName] = useState('');
+  const [newUserPreferredName, setNewUserPreferredName] = useState('');
   const [isSubmittingUser, setIsSubmittingUser] = useState(false);
   const [intelSearchQuery, setIntelSearchQuery] = useState('');
   const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
@@ -373,8 +376,11 @@ export default function AdminDashboard({ user }: { user: User }) {
     
     setIsSubmittingUser(true);
     try {
-      await addUser(newUserEmail, newUserRole);
+      await addUser(newUserEmail, newUserRole, newUserFirstName, newUserLastName, newUserPreferredName, user.email);
       setNewUserEmail('');
+      setNewUserFirstName('');
+      setNewUserLastName('');
+      setNewUserPreferredName('');
       setIsAddingUser(false);
       loadUsers();
     } catch (error) {
@@ -779,6 +785,7 @@ export default function AdminDashboard({ user }: { user: User }) {
                       <th className="px-6 py-4 font-medium">User Name</th>
                       <th className="px-6 py-4 font-medium">Email</th>
                       <th className="px-6 py-4 font-medium">Role</th>
+                      <th className="px-6 py-4 font-medium">Status</th>
                       <th className="px-6 py-4 font-medium">Last Active</th>
                       <th className="px-6 py-4 font-medium text-right">Actions</th>
                     </tr>
@@ -804,8 +811,15 @@ export default function AdminDashboard({ user }: { user: User }) {
                             {user.role}
                           </span>
                         </td>
+                        <td className="px-6 py-4">
+                          <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest ${
+                            user.status === 'active' ? 'bg-[#E6F4EA] text-[#137333]' : 'bg-[#FEF7E0] text-[#B05A00]'
+                          }`}>
+                            {user.status ?? 'active'}
+                          </span>
+                        </td>
                         <td className="px-6 py-4 text-sm text-[#5F6368]">
-                          {user.lastActive ? new Date(user.lastActive).toLocaleString() : 'Never (Authorized Only)'}
+                          {user.lastActive ? new Date(user.lastActive).toLocaleString() : 'Never (Invited)'}
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -1276,6 +1290,40 @@ export default function AdminDashboard({ user }: { user: User }) {
                       onChange={(e) => setNewUserEmail(e.target.value)}
                       className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
                       placeholder="user@example.com"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-1">
+                      <label className="text-sm font-medium text-[#5F6368]">First Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={newUserFirstName}
+                        onChange={(e) => setNewUserFirstName(e.target.value)}
+                        className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
+                        placeholder="Jane"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-sm font-medium text-[#5F6368]">Last Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={newUserLastName}
+                        onChange={(e) => setNewUserLastName(e.target.value)}
+                        className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
+                        placeholder="Smith"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium text-[#5F6368]">Preferred Name <span className="text-[#9AA0A6] font-normal">(optional)</span></label>
+                    <input
+                      type="text"
+                      value={newUserPreferredName}
+                      onChange={(e) => setNewUserPreferredName(e.target.value)}
+                      className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
+                      placeholder="Jane"
                     />
                   </div>
                   <div className="space-y-1">
