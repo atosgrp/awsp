@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Camera, Edit3, Mic, X, Star, Save, ExternalLink, Loader2, Search, Upload, Sparkles, Mail, Send, Edit2, Trash2, Globe } from 'lucide-react';
+import { Plus, Camera, Edit3, Mic, X, Star, Save, ExternalLink, Loader2, Search, Upload, Sparkles, Mail, Send, Edit2, Trash2, Globe, Linkedin } from 'lucide-react';
 import { User, Lead, KnowledgeDoc, LiveBriefing } from '../types';
 import { leadService } from '../services/leadService';
 import { geminiService } from '../services/geminiService';
@@ -323,7 +323,7 @@ export default function Networker({ user }: NetworkerProps) {
                     </div>
                     {lead.linkedInUrl && (
                       <a href={lead.linkedInUrl} target="_blank" rel="noreferrer" className="p-2 text-[#0066A1] hover:bg-[#E6F0F6] rounded-full transition-colors">
-                        <ExternalLink size={20} />
+                        <Linkedin size={20} />
                       </a>
                     )}
                   </div>
