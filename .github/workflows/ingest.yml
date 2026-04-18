@@ -6,6 +6,10 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: feed-ingestion
+  cancel-in-progress: true
+
 jobs:
   ingest:
     runs-on: ubuntu-latest
