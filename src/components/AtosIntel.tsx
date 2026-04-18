@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Sparkles, Send, Headphones, FileText, Loader2, Play, Square, 
+  Sparkles, Send, Headphones, FileText, Loader2, Play, Pause, Square, 
   Volume2, Globe, ExternalLink, Copy, Check, Trash2, Archive, 
   ShieldCheck, RefreshCw, ChevronDown, Clock, AlertCircle, Undo2,
   Linkedin, X
@@ -65,6 +65,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
   const [generatingLinkedInId, setGeneratingLinkedInId] = useState<string | null>(null);
   const [linkedInPost, setLinkedInPost] = useState<{ id: string, text: string } | null>(null);
   const [audioBriefGeneratedAt, setAudioBriefGeneratedAt] = useState<number | null>(null);
+  const [serverHasBrief, setServerHasBrief] = useState<boolean | null>(null);
   
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -104,6 +105,16 @@ export default function AtosIntel({ user }: AtosIntelProps) {
       stopAudio();
       if (progressInterval.current) clearInterval(progressInterval.current);
     };
+  }, []);
+
+  // On mount, ensure an audio brief exists; if none, the server generates one immediately.
+  useEffect(() => {
+    audioService.ensureInitialBrief()
+      .then(brief => {
+        setServerHasBrief(brief !== null);
+        if (brief) setAudioBriefGeneratedAt(brief.generatedAt);
+      })
+      .catch(() => setServerHasBrief(false));
   }, []);
 
   useEffect(() => {
@@ -385,27 +396,17 @@ export default function AtosIntel({ user }: AtosIntelProps) {
   };
 
   const handleBriefMe = async () => {
-    if (docs.length === 0) return;
-    
     setIsBriefing(true);
     setAudioDuration(null);
     setAudioProgress(0);
     setIsPaused(false);
     isPausedRef.current = false;
-    setAudioBriefGeneratedAt(null);
-    
-    // Add status message to chat
-    setChatHistory(prev => [...prev, { role: 'ai', text: 'Fetching your audio brief...', isStatus: true }]);
     
     try {
-      // Try to play the latest pre-generated audio brief first
+      // Fetch and play the latest pre-generated audio brief
       const brief = await audioService.getLatestAudioBrief().catch(() => null);
       
       if (brief) {
-        setChatHistory(prev => prev.map(msg =>
-          msg.isStatus ? { ...msg, text: 'Loading audio...' } : msg
-        ));
-
         const arrayBuffer = await audioService.fetchAudioData(brief.id).catch(() => null);
         if (arrayBuffer) {
           if (!audioContextRef.current) {
@@ -414,40 +415,18 @@ export default function AtosIntel({ user }: AtosIntelProps) {
           const audioBuffer = await audioContextRef.current.decodeAudioData(arrayBuffer);
           setAudioDuration(audioBuffer.duration);
           setAudioBriefGeneratedAt(brief.generatedAt);
-
-          const timeOpts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
-          const generatedTime = new Date(brief.generatedAt).toLocaleTimeString([], timeOpts);
-          const nextUpdateTime = new Date(brief.generatedAt + AUDIO_BRIEF_INTERVAL_MS).toLocaleTimeString([], timeOpts);
-
-          setChatHistory(prev => prev.filter(msg => !msg.isStatus));
-          setChatHistory(prev => [
-            ...prev,
-            {
-              role: 'ai',
-              text: `🎙️ Playing pre-recorded audio brief.\n\n📅 Generated at **${generatedTime}** · Next update at **${nextUpdateTime}**`,
-            },
-          ]);
+          setServerHasBrief(true);
           playBuffer(audioBuffer);
           return;
         }
       }
 
-      // No pre-generated audio available — fall back to text script
-      setChatHistory(prev => prev.map(msg =>
-        msg.isStatus ? { ...msg, text: 'Generating text brief...' } : msg
-      ));
-      const script = await geminiService.generatePodcastScript(docs, liveUpdates);
-      setChatHistory(prev => prev.filter(msg => !msg.isStatus));
-      setChatHistory(prev => [
-        ...prev,
-        { role: 'ai', text: script.replace(/<[^>]*>/g, '').replace(/</g, '').trim() },
-      ]);
-      toast('No pre-recorded audio available yet. Showing text script.', { icon: '🎙️' });
+      // No pre-generated audio available yet
+      toast('Audio brief is being generated. Please try again shortly.', { icon: '🎙️' });
     } catch (error) {
       console.error(error);
-      const message = error instanceof Error ? error.message : 'Failed to generate briefing.';
+      const message = error instanceof Error ? error.message : 'Failed to load audio brief.';
       toast.error(message);
-      setChatHistory(prev => prev.filter(msg => !msg.isStatus));
     } finally {
       setIsBriefing(false);
     }
@@ -636,6 +615,66 @@ export default function AtosIntel({ user }: AtosIntelProps) {
             <Send size={20} />
           </button>
         </form>
+      </div>
+
+      {/* Audio Brief Section */}
+      <div className="bg-white rounded-3xl p-6 border border-[#DADCE0] shadow-sm">
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="w-12 h-12 bg-[#E6F0F6] rounded-2xl flex items-center justify-center flex-shrink-0">
+            <Headphones className="text-[#0066A1]" size={24} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-lg font-medium text-[#202124]">Audio Brief</h2>
+            <p className="text-sm text-[#5F6368]">
+              {serverHasBrief === null
+                ? 'Checking for latest brief…'
+                : serverHasBrief === false
+                ? 'Generating your first brief — check back shortly'
+                : audioBriefGeneratedAt
+                ? `Generated at ${new Date(audioBriefGeneratedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · Next update at ${new Date(audioBriefGeneratedAt + AUDIO_BRIEF_INTERVAL_MS).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                : 'Latest pre-recorded brief ready'}
+            </p>
+          </div>
+          <button
+            onClick={isPlaying ? stopAudio : handleBriefMe}
+            disabled={isBriefing || serverHasBrief !== true}
+            className={`flex items-center gap-2 px-6 py-3 rounded-2xl font-semibold transition-all ${
+              isPlaying
+                ? 'bg-[#FCE8E6] text-[#C5221F] hover:bg-[#FAD2CF]'
+                : 'bg-[#0066A1] text-white hover:bg-[#00558A] disabled:opacity-50 disabled:cursor-not-allowed'
+            }`}
+          >
+            {isBriefing
+              ? <Loader2 className="animate-spin" size={20} />
+              : isPlaying
+              ? <Square size={20} />
+              : <Play size={20} fill="currentColor" />}
+            {isBriefing ? 'Loading…' : isPlaying ? 'Stop Brief' : 'Play Audio Brief'}
+          </button>
+        </div>
+
+        {/* Progress bar and controls — only visible during playback */}
+        {isPlaying && audioDuration && (
+          <div className="mt-4 flex items-center gap-3 bg-[#F8F9FA] px-4 py-3 rounded-xl border border-[#DADCE0]">
+            <Volume2 size={16} className="text-[#0066A1] animate-pulse flex-shrink-0" />
+            <div className="flex-1 h-2 bg-[#DADCE0] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#0066A1] transition-all duration-100 ease-linear"
+                style={{ width: `${Math.min(100, (audioProgress / audioDuration) * 100)}%` }}
+              />
+            </div>
+            <span className="text-xs font-medium text-[#5F6368] w-20 text-right flex-shrink-0">
+              {formatTime(audioProgress)} / {formatTime(audioDuration)}
+            </span>
+            <button
+              onClick={togglePausePlay}
+              className="ml-1 p-1.5 text-[#0066A1] hover:bg-[#E6F0F6] rounded-full transition-colors flex-shrink-0"
+              title={isPaused ? 'Resume' : 'Pause'}
+            >
+              {isPaused ? <Play size={16} fill="currentColor" /> : <Pause size={16} />}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col lg:flex-row gap-8">
@@ -915,50 +954,6 @@ export default function AtosIntel({ user }: AtosIntelProps) {
                   </div>
                 </div>
               </div>
-              
-              {docs.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {isPlaying && audioDuration && (
-                    <div className="flex items-center gap-3 bg-[#F8F9FA] px-4 py-2 rounded-full border border-[#DADCE0] flex-1 min-w-[200px]">
-                      <Volume2 size={16} className="text-[#0066A1] animate-pulse" />
-                      <div className="flex-1 h-1.5 bg-[#DADCE0] rounded-full overflow-hidden">
-                        <div 
-                          className="h-full bg-[#0066A1] transition-all duration-1000 ease-linear"
-                          style={{ width: `${Math.min(100, (audioProgress / audioDuration) * 100)}%` }}
-                        />
-                      </div>
-                      <span className="text-xs font-medium text-[#5F6368] w-16 text-right">
-                        {formatTime(audioProgress)} / {formatTime(audioDuration)}
-                      </span>
-                      <button 
-                        onClick={togglePausePlay}
-                        className="ml-2 p-1 text-[#0066A1] hover:bg-[#E6F0F6] rounded-full"
-                      >
-                        {isPaused ? <Play size={16} fill="currentColor" /> : <div className="w-3 h-3 border-l-4 border-r-4 border-[#0066A1]" />}
-                      </button>
-                    </div>
-                  )}
-                  <button
-                    onClick={isPlaying ? stopAudio : handleBriefMe}
-                    disabled={isBriefing}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-full font-medium transition-colors ${
-                      isPlaying 
-                        ? 'bg-[#FCE8E6] text-[#C5221F] hover:bg-[#FAD2CF]' 
-                        : 'bg-[#E6F0F6] text-[#0066A1] hover:bg-[#D3E3F1]'
-                    } ${isPlaying && audioDuration ? 'w-full justify-center mt-2' : ''}`}
-                  >
-                    {isBriefing ? <Loader2 className="animate-spin" size={18} /> : 
-                     isPlaying ? <Square size={18} /> : <Headphones size={18} />}
-                    {isBriefing ? 'Fetching brief...' : isPlaying ? 'Stop Briefing' : 'Brief Me'}
-                  </button>
-                  {audioBriefGeneratedAt && !isPlaying && (
-                    <p className="w-full text-xs text-[#5F6368] text-center">
-                      Brief generated at {new Date(audioBriefGeneratedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      {' · '}Next update at {new Date(audioBriefGeneratedAt + AUDIO_BRIEF_INTERVAL_MS).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
 
             <div className="flex-1 overflow-y-auto mb-4 space-y-4 pr-2">

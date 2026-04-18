@@ -1062,6 +1062,45 @@ async function startServer() {
     });
 
     /**
+     * GET /api/audio-brief/initial
+     * Called on page load to ensure at least one active audio brief exists.
+     * If an active brief is found, returns its metadata immediately.
+     * If not, triggers immediate generation in the background and returns
+     * { status: 'generating' } so the client knows to wait.
+     */
+    app.get('/api/audio-brief/initial', authenticate, limiter, async (_req, res) => {
+        try {
+            const snap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+                .where('status', '==', 'active')
+                .orderBy('generatedAt', 'desc')
+                .limit(1)
+                .get();
+
+            if (!snap.empty) {
+                const doc = snap.docs[0];
+                const data = doc.data();
+                return res.json({
+                    id: doc.id,
+                    generatedAt: data.generatedAt,
+                    updatesIncluded: data.updatesIncluded ?? [],
+                    expiresAt: data.expiresAt,
+                    status: data.status,
+                    mimeType: data.mimeType ?? 'audio/wav',
+                });
+            }
+
+            // No active brief found — trigger generation immediately in background
+            res.json({ status: 'generating' });
+            maybeGenerateAudioBrief().catch((err: any) =>
+                console.error('❌ Initial audio brief generation failed:', err.message)
+            );
+        } catch (err: any) {
+            console.error('❌ /api/audio-brief/initial error:', err.message);
+            res.status(500).json({ error: err.message || 'Failed to initialize audio brief' });
+        }
+    });
+
+    /**
      * GET /api/audio-brief/latest
      * Returns metadata of the most recent active audio brief (no audio bytes).
      */

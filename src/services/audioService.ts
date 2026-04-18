@@ -54,6 +54,22 @@ export const audioService = {
   },
 
   /**
+   * Called on component mount to ensure an audio brief exists.
+   * If one already exists, returns its metadata immediately.
+   * If not, the server triggers generation in the background and returns null.
+   */
+  async ensureInitialBrief(): Promise<AudioBriefMeta | null> {
+    const headers = await buildHeaders();
+    const response = await fetch('/api/audio-brief/initial', { headers });
+    if (!response.ok) {
+      throw new Error(`Failed to initialize audio brief: ${response.status}`);
+    }
+    const data = await response.json() as { status: string; id?: string } & Partial<AudioBriefMeta>;
+    if (!data.id) return null;
+    return data as AudioBriefMeta;
+  },
+
+  /**
    * Admin-only: trigger an immediate audio brief generation on the server.
    * Responds immediately; generation runs in the background.
    */
