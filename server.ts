@@ -1009,6 +1009,119 @@ async function startServer() {
         }
     });
 
+    // -----------------------------------------------------------------------
+    // /api/auth/add-user
+    //
+    // Admin-only endpoint that creates a new user in both the Firestore
+    // `users` collection and Firebase Authentication.  Creating the Firebase
+    // Auth record at invitation time (rather than waiting for the user's first
+    // Google sign-in) ensures the user appears in the Firebase Auth console
+    // and can authenticate immediately.
+    //
+    // Steps:
+    //  1. Verify the caller is an admin.
+    //  2. Check that no Firestore document already exists for the email.
+    //  3. Create (or locate) the Firebase Auth user via the Admin SDK.
+    //  4. Create the Firestore document with status='invited'.
+    // -----------------------------------------------------------------------
+    app.post('/api/auth/add-user', limiter, authenticate, async (req: any, res) => {
+        // Verify that the caller is an admin.
+        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
+        const callerHasAdminClaim = req.user.role === 'admin';
+
+        if (!callerIsBootstrapAdmin && !callerHasAdminClaim) {
+            try {
+                const callerDoc = await db.collection('users').doc(req.user.uid).get();
+                if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') {
+                    return res.status(403).json({ error: 'Admin access required' });
+                }
+            } catch {
+                return res.status(403).json({ error: 'Could not verify admin role' });
+            }
+        }
+
+        const { email, role, firstName, lastName, preferredName, authorizedBy } = req.body;
+
+        if (!email || !role || !['admin', 'user'].includes(role)) {
+            return res.status(400).json({ error: 'email and role (admin|user) are required' });
+        }
+
+        const normalizedEmail = (email as string).toLowerCase().trim();
+        const now = Date.now();
+
+        // 1. Check that no Firestore document already exists for this email.
+        const userDocRef = db.collection('users').doc(normalizedEmail);
+        try {
+            const existing = await userDocRef.get();
+            if (existing.exists) {
+                return res.status(409).json({ error: 'User with this email is already authorized.' });
+            }
+        } catch (err: any) {
+            console.error('[add-user] Firestore lookup failed:', err.message);
+            return res.status(500).json({ error: 'Could not check existing users. Please try again.' });
+        }
+
+        // 2. Create (or locate) the Firebase Auth user via the Admin SDK so the
+        //    user appears in the Firebase Auth console and can authenticate.
+        let firebaseUid: string | null = null;
+        let createdAuthUser = false;
+        try {
+            try {
+                const existingAuthUser = await getAuth().getUserByEmail(normalizedEmail);
+                firebaseUid = existingAuthUser.uid;
+                console.log(`[add-user] Firebase Auth user already exists for ${normalizedEmail}`);
+            } catch (notFoundErr: any) {
+                if (notFoundErr.code === 'auth/user-not-found') {
+                    const newAuthUser = await getAuth().createUser({
+                        email: normalizedEmail,
+                        emailVerified: false,
+                        displayName: `${firstName ?? ''} ${lastName ?? ''}`.trim() || undefined,
+                    });
+                    firebaseUid = newAuthUser.uid;
+                    createdAuthUser = true;
+                    console.log(`[add-user] Firebase Auth user created for ${normalizedEmail}, uid: ${firebaseUid}`);
+                } else {
+                    throw notFoundErr;
+                }
+            }
+        } catch (err: any) {
+            console.error('[add-user] Firebase Auth user creation failed:', err.message);
+            return res.status(500).json({ error: 'Could not create Firebase Auth user. Please try again.' });
+        }
+
+        // 3. Create the Firestore document with status='invited'.
+        try {
+            await userDocRef.set({
+                email: normalizedEmail,
+                firstName: firstName ?? '',
+                lastName: lastName ?? '',
+                preferredName: preferredName ?? '',
+                displayName: `${firstName ?? ''} ${lastName ?? ''}`.trim() || null,
+                role,
+                status: 'invited',
+                uid: firebaseUid,
+                authorizedBy: authorizedBy ?? req.user.email,
+                authorizedAt: now,
+                createdAt: now,
+                lastActive: null,
+            });
+        } catch (err: any) {
+            console.error('[add-user] Firestore document creation failed:', err.message);
+            // Roll back the Firebase Auth user if we created it during this request.
+            if (createdAuthUser && firebaseUid) {
+                try {
+                    await getAuth().deleteUser(firebaseUid);
+                } catch (cleanupErr: any) {
+                    console.error('[add-user] Failed to clean up Firebase Auth user after Firestore failure:', cleanupErr.message);
+                }
+            }
+            return res.status(500).json({ error: 'Could not create user profile. Please try again.' });
+        }
+
+        console.log(`[add-user] User ${normalizedEmail} created by ${req.user.email}`);
+        res.json({ success: true });
+    });
+
     // Admin-only: trigger an immediate ingestion run.
     // Runs the ingestion logic inline and returns once it completes (or fails).
     app.post('/api/internal/trigger-ingest', authenticate, limiter, async (req: any, res) => {
