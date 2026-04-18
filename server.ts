@@ -1073,6 +1073,121 @@ async function startServer() {
     });
 
     // -----------------------------------------------------------------------
+    // /api/auth/audit-users
+    //
+    // Admin-only endpoint that audits the entire `users` Firestore collection
+    // to ensure every entry has a corresponding Firebase Auth account.
+    //
+    // Steps:
+    //  1. Verify the caller is an admin.
+    //  2. Fetch all documents from the `users` collection.
+    //  3. For each user, check whether a Firebase Auth account exists by email.
+    //  4. If not found, create a Firebase Auth account and update the Firestore
+    //     document with the new uid.
+    //  5. Return a full audit report and write a summary to Audit_Logs.
+    // -----------------------------------------------------------------------
+    app.post('/api/auth/audit-users', limiter, authenticate, async (req: any, res) => {
+        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
+        const callerHasAdminClaim = req.user.role === 'admin';
+
+        if (!callerIsBootstrapAdmin && !callerHasAdminClaim) {
+            try {
+                const callerDoc = await db.collection('users').doc((req.user.email ?? '').toLowerCase()).get();
+                if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') {
+                    return res.status(403).json({ error: 'Admin access required' });
+                }
+            } catch {
+                return res.status(403).json({ error: 'Could not verify admin role' });
+            }
+        }
+
+        console.log(`[audit-users] Audit started by ${req.user.email}`);
+
+        let allUsersSnap;
+        try {
+            allUsersSnap = await db.collection('users').get();
+        } catch (err: any) {
+            console.error('[audit-users] Failed to fetch users collection:', err.message);
+            return res.status(500).json({ error: 'Could not fetch users. Please try again.' });
+        }
+
+        const details: Array<{
+            email: string;
+            status: 'already_synced' | 'uid_synced' | 'auth_created' | 'failed' | 'skipped';
+            uid?: string;
+            error?: string;
+        }> = [];
+
+        for (const userDoc of allUsersSnap.docs) {
+            const data = userDoc.data();
+            const email: string | undefined = (data.email as string | undefined)?.toLowerCase().trim();
+
+            if (!email) {
+                details.push({ email: userDoc.id, status: 'skipped', error: 'No email field on document' });
+                continue;
+            }
+
+            try {
+                // Check whether a Firebase Auth account already exists for this email.
+                const existingAuthUser = await getAuth().getUserByEmail(email);
+
+                // Auth account exists — make sure the Firestore uid field is in sync.
+                if (!data.uid || data.uid !== existingAuthUser.uid) {
+                    await userDoc.ref.set({ uid: existingAuthUser.uid }, { merge: true });
+                    console.log(`[audit-users] Updated uid for existing auth user: ${email}`);
+                    details.push({ email, status: 'uid_synced', uid: existingAuthUser.uid });
+                } else {
+                    details.push({ email, status: 'already_synced', uid: existingAuthUser.uid });
+                }
+            } catch (lookupErr: any) {
+                if (lookupErr.code === 'auth/user-not-found') {
+                    // No Firebase Auth account — create one now.
+                    try {
+                        const displayName = (data.displayName as string | undefined) ||
+                            `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim() || undefined;
+                        const newAuthUser = await getAuth().createUser({
+                            email,
+                            displayName,
+                            emailVerified: false,
+                        });
+                        // Persist the new uid back to Firestore.
+                        await userDoc.ref.set({ uid: newAuthUser.uid }, { merge: true });
+                        console.log(`[audit-users] Created Firebase Auth account for: ${email} (uid: ${newAuthUser.uid})`);
+                        details.push({ email, status: 'auth_created', uid: newAuthUser.uid });
+                    } catch (createErr: any) {
+                        console.error(`[audit-users] Failed to create Auth account for ${email}:`, createErr.message);
+                        details.push({ email, status: 'failed', error: createErr.message });
+                    }
+                } else {
+                    console.error(`[audit-users] Auth lookup failed for ${email}:`, lookupErr.message);
+                    details.push({ email, status: 'failed', error: lookupErr.message });
+                }
+            }
+        }
+
+        const summary = {
+            total: details.length,
+            alreadySynced: details.filter((d) => d.status === 'already_synced').length,
+            uidSynced: details.filter((d) => d.status === 'uid_synced').length,
+            authCreated: details.filter((d) => d.status === 'auth_created').length,
+            failed: details.filter((d) => d.status === 'failed').length,
+            skipped: details.filter((d) => d.status === 'skipped').length,
+        };
+
+        console.log(`[audit-users] Audit complete — total: ${summary.total}, already synced: ${summary.alreadySynced}, uid synced: ${summary.uidSynced}, created: ${summary.authCreated}, failed: ${summary.failed}, skipped: ${summary.skipped}`);
+
+        // Write audit results to Audit_Logs for traceability.
+        db.collection('Audit_Logs').add({
+            action: 'audit_users',
+            performedBy: req.user.email,
+            timestamp: Date.now(),
+            summary,
+        }).catch((err: any) => console.error('[audit-users] Failed to write audit log:', err.message));
+
+        res.json({ success: true, summary, details });
+    });
+
+    // -----------------------------------------------------------------------
     // /api/auth/set-user-role
     //
     // Admin-only endpoint that keeps the Firestore document and the JWT custom

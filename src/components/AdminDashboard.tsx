@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink, ShieldCheck } from 'lucide-react';
 import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
-import { getAllUsers, updateUserRole, deleteUser, addUser } from '../services/userService';
+import { getAllUsers, updateUserRole, deleteUser, addUser, auditUsers, AuditUsersResult } from '../services/userService';
 import { geminiService } from '../services/geminiService';
 import { leadService } from '../services/leadService';
 import { photoService } from '../services/photoService';
@@ -85,6 +85,8 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [newUserLastName, setNewUserLastName] = useState('');
   const [newUserPreferredName, setNewUserPreferredName] = useState('');
   const [isSubmittingUser, setIsSubmittingUser] = useState(false);
+  const [isAuditingUsers, setIsAuditingUsers] = useState(false);
+  const [auditResult, setAuditResult] = useState<AuditUsersResult | null>(null);
   const [intelSearchQuery, setIntelSearchQuery] = useState('');
   const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
   const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
@@ -388,6 +390,21 @@ export default function AdminDashboard({ user }: { user: User }) {
       alert(error instanceof Error ? error.message : 'Failed to add user.');
     } finally {
       setIsSubmittingUser(false);
+    }
+  };
+
+  const handleAuditUsers = async () => {
+    setIsAuditingUsers(true);
+    setAuditResult(null);
+    try {
+      const result = await auditUsers();
+      setAuditResult(result);
+      loadUsers();
+    } catch (error) {
+      console.error('Failed to audit users:', error);
+      alert(error instanceof Error ? error.message : 'Failed to audit users.');
+    } finally {
+      setIsAuditingUsers(false);
     }
   };
 
@@ -769,6 +786,15 @@ export default function AdminDashboard({ user }: { user: User }) {
                     <Plus size={18} />
                     Authorize User
                   </button>
+                  <button
+                    onClick={handleAuditUsers}
+                    disabled={isAuditingUsers}
+                    className="flex items-center gap-2 bg-white border border-[#DADCE0] hover:bg-[#F8F9FA] text-[#0066A1] px-4 py-2 rounded-full text-sm font-medium transition-all shadow-sm disabled:opacity-50"
+                    title="Audit all users and create missing Firebase Auth accounts"
+                  >
+                    {isAuditingUsers ? <Loader2 className="animate-spin" size={18} /> : <ShieldCheck size={18} />}
+                    {isAuditingUsers ? 'Syncing...' : 'Sync Auth'}
+                  </button>
                   <button 
                     onClick={loadUsers}
                     className="p-2 hover:bg-[#E6F0F6] rounded-full text-[#0066A1] transition-colors"
@@ -848,6 +874,54 @@ export default function AdminDashboard({ user }: { user: User }) {
                 </table>
               </div>
             </div>
+
+            {/* Audit Results Panel */}
+            {auditResult && (
+              <div className="mt-6 bg-[#F8F9FA] border border-[#DADCE0] rounded-2xl p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-base font-medium text-[#202124] flex items-center gap-2">
+                    <ShieldCheck size={18} className="text-[#0066A1]" />
+                    Auth Sync Report
+                  </h3>
+                  <button
+                    onClick={() => setAuditResult(null)}
+                    className="p-1 hover:bg-[#DADCE0] rounded-full text-[#5F6368] transition-colors"
+                    title="Dismiss"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
+                  {[
+                    { label: 'Total', value: auditResult.summary.total, color: 'text-[#202124]' },
+                    { label: 'Already Synced', value: auditResult.summary.alreadySynced, color: 'text-[#137333]' },
+                    { label: 'UID Updated', value: auditResult.summary.uidSynced, color: 'text-[#B05A00]' },
+                    { label: 'Auth Created', value: auditResult.summary.authCreated, color: 'text-[#0066A1]' },
+                    { label: 'Failed', value: auditResult.summary.failed, color: 'text-[#D93025]' },
+                  ].map(({ label, value, color }) => (
+                    <div key={label} className="bg-white border border-[#DADCE0] rounded-xl p-3 text-center">
+                      <div className={`text-2xl font-bold ${color}`}>{value}</div>
+                      <div className="text-xs text-[#5F6368] mt-1">{label}</div>
+                    </div>
+                  ))}
+                </div>
+                {auditResult.details.filter((d) => d.status === 'auth_created' || d.status === 'uid_synced' || d.status === 'failed').length > 0 && (
+                  <div className="mt-2">
+                    <p className="text-xs font-medium text-[#5F6368] uppercase tracking-wider mb-2">Details</p>
+                    <div className="space-y-1 max-h-48 overflow-y-auto">
+                      {auditResult.details
+                        .filter((d) => d.status === 'auth_created' || d.status === 'uid_synced' || d.status === 'failed')
+                        .map((d) => (
+                          <div key={d.email} className={`flex items-center justify-between text-xs px-3 py-2 rounded-lg ${d.status === 'auth_created' ? 'bg-[#E6F0F6] text-[#004F80]' : d.status === 'uid_synced' ? 'bg-[#FEF7E0] text-[#B05A00]' : 'bg-[#FCE8E6] text-[#D93025]'}`}>
+                            <span className="font-medium">{d.email}</span>
+                            <span>{d.status === 'auth_created' ? '✅ Auth account created' : d.status === 'uid_synced' ? '🔄 UID updated' : `❌ ${d.error ?? 'Failed'}`}</span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       {view === 'knowledge' && (

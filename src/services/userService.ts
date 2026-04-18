@@ -101,6 +101,49 @@ export async function deleteUser(userId: string): Promise<void> {
   }
 }
 
+export interface AuditUserDetail {
+  email: string;
+  status: 'already_synced' | 'uid_synced' | 'auth_created' | 'failed' | 'skipped';
+  uid?: string;
+  error?: string;
+}
+
+export interface AuditUsersResult {
+  summary: {
+    total: number;
+    alreadySynced: number;
+    uidSynced: number;
+    authCreated: number;
+    failed: number;
+    skipped: number;
+  };
+  details: AuditUserDetail[];
+}
+
+/**
+ * Audit the users collection via the server-side /api/auth/audit-users endpoint.
+ *
+ * The server checks each Firestore user document for a matching Firebase Auth
+ * account and creates one if missing, ensuring all users can log in.
+ */
+export async function auditUsers(): Promise<AuditUsersResult> {
+  const token = await getIdToken();
+  if (!token) throw new Error('Failed to retrieve authentication token. Please refresh the page or contact support.');
+  const res = await fetch('/api/auth/audit-users', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({})) as { error?: string };
+    throw new Error(body?.error ?? `Audit failed (HTTP ${res.status})`);
+  }
+  const data = await res.json() as { success: boolean } & AuditUsersResult;
+  return { summary: data.summary, details: data.details };
+}
+
 /**
  * Add a new user via the server-side /api/auth/add-user endpoint.
  *
