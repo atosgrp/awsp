@@ -49,12 +49,25 @@ export const geminiService = {
     }
   },
 
-  async transcribeAudio(base64Audio: string, _mimeType: string) {
+  async transcribeAudio(base64Audio: string, mimeType: string) {
     try {
-      const prompt =
-        `Transcribe this audio precisely. Just return the text. ` +
-        `Audio data (base64): ${base64Audio.substring(0, 100)}... [truncated]`;
-      return callAI(prompt);
+      const token = await getIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const response = await fetch('/api/transcribe-audio', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ base64Audio, mimeType }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+        throw new Error(errorData.error || 'Audio transcription failed');
+      }
+
+      const data = await response.json();
+      return data.text as string;
     } catch (error) {
       console.error('transcribeAudio error:', error);
       return '';

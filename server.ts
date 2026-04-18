@@ -803,6 +803,34 @@ async function startServer() {
         }
     });
 
+    // Multimodal audio transcription endpoint — used by the voice note feature.
+    // Accepts { base64Audio: string, mimeType: string } and returns { text: string }.
+    app.post('/api/transcribe-audio', authenticate, limiter, async (req, res) => {
+        const { base64Audio, mimeType } = req.body;
+        if (!base64Audio || !mimeType) {
+            return res.status(400).json({ error: 'base64Audio and mimeType are required' });
+        }
+
+        try {
+            const result = await genkitAI.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [
+                            { inlineData: { mimeType, data: base64Audio } },
+                            { text: 'Transcribe this audio precisely. Return only the transcribed text with no additional commentary.' },
+                        ],
+                    },
+                ],
+            });
+            res.json({ text: result.text || '' });
+        } catch (error: any) {
+            console.error('❌ /api/transcribe-audio error:', error.message);
+            res.status(500).json({ error: error.message || 'Audio transcription failed' });
+        }
+    });
+
     app.post('/api/embed', authenticate, limiter, async (req, res) => {
         const { text } = req.body;
         if (!text) return res.status(400).json({ error: 'text required' });
