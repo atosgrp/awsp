@@ -910,18 +910,51 @@ async function startServer() {
 
             const existingData = usersSnap.docs[0].data();
             resolvedRole = existingData?.role === 'admin' ? 'admin' : 'user';
-            docId = usersSnap.docs[0].id;
+            const existingDocId = usersSnap.docs[0].id;
 
-            // 2. Update the user document: set uid, status active, and lastActive.
+            // 2. Update the user document and, if it is keyed by email (created
+            //    by /api/auth/add-user), migrate it atomically to a UID-keyed
+            //    document.  Every Firestore rule that guards user-specific data
+            //    compares the document ID or field values against
+            //    request.auth.uid, so the document MUST be keyed by UID for
+            //    bingo boards, leads, team pins, and live subscriptions to work.
+            const isEmailKeyed = existingDocId !== uid;
             try {
-                await usersSnap.docs[0].ref.set({
+                const updatedFields = {
                     uid,
                     status: 'active',
                     lastActive: now,
                     displayName: displayName ?? existingData.displayName ?? '',
                     photoURL: photoURL ?? existingData.photoURL ?? '',
-                }, { merge: true });
-                persistedData = { ...existingData, uid, status: 'active', lastActive: now };
+                };
+                persistedData = { ...existingData, ...updatedFields };
+
+                if (isEmailKeyed) {
+                    // Atomically create the UID-keyed document and delete the
+                    // old email-keyed document so no login window sees both.
+                    // Guard against a concurrent migration that already created
+                    // the UID document: if it exists, just merge the latest
+                    // profile fields and clean up the orphaned email-keyed doc.
+                    const uidDocRef = db.collection('users').doc(uid);
+                    const uidDocSnap = await uidDocRef.get();
+                    if (uidDocSnap.exists) {
+                        // UID document was already created by a concurrent login.
+                        // Merge the full persisted data to ensure no fields are lost.
+                        await uidDocRef.set(persistedData, { merge: true });
+                        await usersSnap.docs[0].ref.delete();
+                    } else {
+                        const batch = db.batch();
+                        batch.set(uidDocRef, persistedData);
+                        batch.delete(usersSnap.docs[0].ref);
+                        await batch.commit();
+                    }
+                    docId = uid;
+                    console.log(`[provision-user] Migrated email-keyed user document to UID key for ${email}`);
+                } else {
+                    await usersSnap.docs[0].ref.set(updatedFields, { merge: true });
+                    docId = existingDocId;
+                }
+
                 // Honour any role already stored in the document (an admin may
                 // have promoted or demoted this user since their last login).
                 if (persistedData.role === 'admin' || persistedData.role === 'user') {
@@ -944,7 +977,7 @@ async function startServer() {
         }
 
         // 4. Return the full user profile to the client.
-        // id is the Firestore document ID (email for new users, uid for legacy).
+        // id is always the Firebase Auth UID after the migration above.
         res.json({
             id: docId,
             email,
