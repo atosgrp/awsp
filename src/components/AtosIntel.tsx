@@ -9,9 +9,14 @@ import { User, KnowledgeDoc, LiveBriefing } from '../types';
 import { knowledgeService } from '../services/knowledgeService';
 import { geminiService } from '../services/geminiService';
 import { intelService } from '../services/intelService';
+import { audioService } from '../services/audioService';
+import { getIdToken } from '../lib/firebase';
 import Markdown from 'react-markdown';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'react-hot-toast';
+
+/** Milliseconds between pre-recorded audio brief generations (matches server schedule). */
+const AUDIO_BRIEF_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 function cosineSimilarity(vecA: number[], vecB: number[]) {
   if (!vecA || !vecB || vecA.length !== vecB.length) return 0;
@@ -59,6 +64,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [generatingLinkedInId, setGeneratingLinkedInId] = useState<string | null>(null);
   const [linkedInPost, setLinkedInPost] = useState<{ id: string, text: string } | null>(null);
+  const [audioBriefGeneratedAt, setAudioBriefGeneratedAt] = useState<number | null>(null);
   
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -386,21 +392,57 @@ export default function AtosIntel({ user }: AtosIntelProps) {
     setAudioProgress(0);
     setIsPaused(false);
     isPausedRef.current = false;
+    setAudioBriefGeneratedAt(null);
     
     // Add status message to chat
-    setChatHistory(prev => [...prev, { role: 'ai', text: 'Synthesizing Audio Brief...', isStatus: true }]);
+    setChatHistory(prev => [...prev, { role: 'ai', text: 'Fetching your audio brief...', isStatus: true }]);
     
     try {
-      const script = await geminiService.generatePodcastScript(docs, liveUpdates);
+      // Try to play the latest pre-generated audio brief first
+      const brief = await audioService.getLatestAudioBrief().catch(() => null);
+      
+      if (brief) {
+        setChatHistory(prev => prev.map(msg =>
+          msg.isStatus ? { ...msg, text: 'Loading audio...' } : msg
+        ));
 
-      // Audio playback via Gemini TTS is not yet available in this deployment.
-      // Display the generated script in the chat as a text briefing instead.
+        const arrayBuffer = await audioService.fetchAudioData(brief.id).catch(() => null);
+        if (arrayBuffer) {
+          if (!audioContextRef.current) {
+            audioContextRef.current = new AudioContext();
+          }
+          const audioBuffer = await audioContextRef.current.decodeAudioData(arrayBuffer);
+          setAudioDuration(audioBuffer.duration);
+          setAudioBriefGeneratedAt(brief.generatedAt);
+
+          const timeOpts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+          const generatedTime = new Date(brief.generatedAt).toLocaleTimeString([], timeOpts);
+          const nextUpdateTime = new Date(brief.generatedAt + AUDIO_BRIEF_INTERVAL_MS).toLocaleTimeString([], timeOpts);
+
+          setChatHistory(prev => prev.filter(msg => !msg.isStatus));
+          setChatHistory(prev => [
+            ...prev,
+            {
+              role: 'ai',
+              text: `🎙️ Playing pre-recorded audio brief.\n\n📅 Generated at **${generatedTime}** · Next update at **${nextUpdateTime}**`,
+            },
+          ]);
+          playBuffer(audioBuffer);
+          return;
+        }
+      }
+
+      // No pre-generated audio available — fall back to text script
+      setChatHistory(prev => prev.map(msg =>
+        msg.isStatus ? { ...msg, text: 'Generating text brief...' } : msg
+      ));
+      const script = await geminiService.generatePodcastScript(docs, liveUpdates);
       setChatHistory(prev => prev.filter(msg => !msg.isStatus));
       setChatHistory(prev => [
         ...prev,
         { role: 'ai', text: script.replace(/<[^>]*>/g, '').replace(/</g, '').trim() },
       ]);
-      toast('Audio generation is coming soon. Showing text script.', { icon: '🎙️' });
+      toast('No pre-recorded audio available yet. Showing text script.', { icon: '🎙️' });
     } catch (error) {
       console.error(error);
       const message = error instanceof Error ? error.message : 'Failed to generate briefing.';
@@ -907,8 +949,14 @@ export default function AtosIntel({ user }: AtosIntelProps) {
                   >
                     {isBriefing ? <Loader2 className="animate-spin" size={18} /> : 
                      isPlaying ? <Square size={18} /> : <Headphones size={18} />}
-                    {isBriefing ? 'Generating...' : isPlaying ? 'Stop Briefing' : 'Brief Me'}
+                    {isBriefing ? 'Fetching brief...' : isPlaying ? 'Stop Briefing' : 'Brief Me'}
                   </button>
+                  {audioBriefGeneratedAt && !isPlaying && (
+                    <p className="w-full text-xs text-[#5F6368] text-center">
+                      Brief generated at {new Date(audioBriefGeneratedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {' · '}Next update at {new Date(audioBriefGeneratedAt + AUDIO_BRIEF_INTERVAL_MS).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
