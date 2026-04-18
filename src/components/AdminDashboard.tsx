@@ -376,7 +376,7 @@ export default function AdminDashboard({ user }: { user: User }) {
     
     setIsSubmittingUser(true);
     try {
-      await addUser(newUserEmail, newUserRole, newUserFirstName, newUserLastName, newUserPreferredName, user.email);
+      await addUser(newUserEmail, newUserRole, newUserFirstName, newUserLastName, newUserPreferredName);
       setNewUserEmail('');
       setNewUserFirstName('');
       setNewUserLastName('');
