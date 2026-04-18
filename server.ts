@@ -653,10 +653,6 @@ async function startServer() {
         const idToken = authHeader.split('Bearer ')[1];
         try {
             const decodedToken = await getAuth().verifyIdToken(idToken);
-            const email = decodedToken.email || '';  
-            if (!email.endsWith('@atos.net') && !email.endsWith('@eviden.com')) {
-                return res.status(403).json({ error: 'Access restricted to Atos/Eviden domains' });
-            }
             req.user = decodedToken;
             next();
         } catch (error) {
@@ -833,8 +829,8 @@ async function startServer() {
     // Firestore writes during sign-in).
     //
     // Steps performed atomically from the client's perspective:
-    //  1. Verify the caller's email is in the Authorized_Users whitelist.
-    //  2. Create or update the users/{uid} Firestore document.
+    //  1. Check the users collection for an authorised record (by email).
+    //  2. Update the users document: set uid, status='active', lastActive.
     //  3. Set custom JWT claims { verified: true, role } via setCustomUserClaims.
     //  4. Return the complete user profile so the client never needs to read
     //     Firestore during sign-in.
@@ -844,60 +840,93 @@ async function startServer() {
 
         const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((email ?? '').toLowerCase());
 
-        // 1. Check Authorized_Users whitelist using Admin SDK (bypasses all
-        //    Firestore rules — no permission-denied risk here).
         let resolvedRole: 'admin' | 'user' = isBootstrapAdmin ? 'admin' : 'user';
-        if (!isBootstrapAdmin) {
+        const now = Date.now();
+        let persistedData: Record<string, unknown>;
+        let docId: string;
+
+        if (isBootstrapAdmin) {
+            // Bootstrap admins always have access; manage their users doc by uid
+            // for backward compatibility with existing sessions.
+            const userDocRef = db.collection('users').doc(uid);
             try {
-                const authSnap = await db.collection('Authorized_Users')
+                const userDoc = await userDocRef.get();
+                if (!userDoc.exists) {
+                    console.log(`[provision-user] Creating bootstrap admin document for ${email}`);
+                    const newUser = {
+                        email,
+                        role: 'admin' as const,
+                        uid,
+                        status: 'active',
+                        displayName: displayName ?? '',
+                        photoURL: photoURL ?? '',
+                        createdAt: now,
+                        lastActive: now,
+                    };
+                    await userDocRef.set(newUser);
+                    persistedData = newUser;
+                } else {
+                    await userDocRef.set({ uid, status: 'active', lastActive: now }, { merge: true });
+                    persistedData = { ...userDoc.data(), uid, status: 'active', lastActive: now };
+                    if (persistedData.role === 'admin' || persistedData.role === 'user') {
+                        resolvedRole = persistedData.role as 'admin' | 'user';
+                    }
+                }
+            } catch (err: any) {
+                console.error('[provision-user] bootstrap admin document write failed:', err.message);
+                return res.status(500).json({ error: 'Could not create user profile. Please try again.' });
+            }
+            docId = uid;
+        } else {
+            // 1. Check users collection for an authorised record using the Admin SDK.
+            let usersSnap;
+            try {
+                usersSnap = await db.collection('users')
                     .where('email', '==', email)
                     .limit(1)
                     .get();
-                if (authSnap.empty) {
-                    console.warn(`[provision-user] ${email} not in Authorized_Users`);
-                    return res.status(403).json({
-                        error: 'UNAUTHORIZED: Access Denied. Your account is not on the Atos authorized list.',
-                    });
-                }
-                const authData = authSnap.docs[0].data();
-                resolvedRole = authData?.role === 'admin' ? 'admin' : 'user';
             } catch (err: any) {
-                console.error('[provision-user] Authorized_Users lookup failed:', err.message);
+                console.error('[provision-user] users lookup failed:', err.message);
                 return res.status(500).json({ error: 'Could not verify authorization. Please try again.' });
             }
-        }
 
-        // 2. Create or update users/{uid} using Admin SDK.
-        const userDocRef = db.collection('users').doc(uid);
-        const now = Date.now();
-        let persistedData: Record<string, unknown>;
-        try {
-            const userDoc = await userDocRef.get();
-            if (!userDoc.exists) {
-                console.log(`[provision-user] Creating new user document for ${email}`);
-                const newUser = {
-                    email,
-                    role: resolvedRole,
+            if (usersSnap.empty) {
+                console.warn(`[provision-user] ${email} not found in users collection`);
+                // Log the unauthorized attempt
+                db.collection('Audit_Logs').add({
+                    action: 'unauthorized_access_attempt',
+                    targetEmail: email,
+                    timestamp: now,
+                    ip: req.ip ?? 'unknown',
+                }).catch((err) => console.error('[provision-user] Failed to log unauthorized attempt:', err));
+                return res.status(403).json({
+                    error: 'UNAUTHORIZED: Access Denied. Your account has not been authorized. Please contact an administrator.',
+                });
+            }
+
+            const existingData = usersSnap.docs[0].data();
+            resolvedRole = existingData?.role === 'admin' ? 'admin' : 'user';
+            docId = usersSnap.docs[0].id;
+
+            // 2. Update the user document: set uid, status active, and lastActive.
+            try {
+                await usersSnap.docs[0].ref.set({
                     uid,
-                    displayName: displayName ?? '',
-                    photoURL: photoURL ?? '',
-                    createdAt: now,
+                    status: 'active',
                     lastActive: now,
-                };
-                await userDocRef.set(newUser);
-                persistedData = newUser;
-            } else {
-                await userDocRef.set({ lastActive: now }, { merge: true });
-                persistedData = { ...userDoc.data(), lastActive: now };
+                    displayName: displayName ?? existingData.displayName ?? '',
+                    photoURL: photoURL ?? existingData.photoURL ?? '',
+                }, { merge: true });
+                persistedData = { ...existingData, uid, status: 'active', lastActive: now };
                 // Honour any role already stored in the document (an admin may
                 // have promoted or demoted this user since their last login).
                 if (persistedData.role === 'admin' || persistedData.role === 'user') {
                     resolvedRole = persistedData.role as 'admin' | 'user';
                 }
+            } catch (err: any) {
+                console.error('[provision-user] users document update failed:', err.message);
+                return res.status(500).json({ error: 'Could not update user profile. Please try again.' });
             }
-        } catch (err: any) {
-            console.error('[provision-user] users document write failed:', err.message);
-            return res.status(500).json({ error: 'Could not create user profile. Please try again.' });
         }
 
         // 3. Set custom JWT claims so Firestore rules can do pure token checks
@@ -911,13 +940,16 @@ async function startServer() {
         }
 
         // 4. Return the full user profile to the client.
+        // id is the Firestore document ID (email for new users, uid for legacy).
         res.json({
-            id: uid,
+            id: docId,
             email,
             role: resolvedRole,
+            status: 'active',
             lastActive: persistedData.lastActive ?? now,
             firstName: persistedData.firstName,
             lastName: persistedData.lastName,
+            preferredName: persistedData.preferredName,
             displayName: persistedData.displayName ?? displayName ?? '',
             photoURL: persistedData.photoURL ?? photoURL ?? '',
         });
@@ -954,11 +986,21 @@ async function startServer() {
         }
 
         try {
-            // Update custom claims on the target user's Firebase Auth account.
-            await getAuth().setCustomUserClaims(userId, { verified: true, role });
             // Persist the role in the Firestore document as the source of truth
             // and to keep the AdminDashboard user list up to date.
             await db.collection('users').doc(userId).set({ role }, { merge: true });
+
+            // Update custom claims on the target user's Firebase Auth account.
+            // userId may be an email (for users created in the new flow) or a
+            // Firebase Auth uid (for legacy/bootstrap users).  Read the uid from
+            // the document — claims can only be set using the Firebase Auth uid.
+            const targetDoc = await db.collection('users').doc(userId).get();
+            const firebaseUid = targetDoc.data()?.uid;
+            if (firebaseUid) {
+                await getAuth().setCustomUserClaims(firebaseUid, { verified: true, role });
+            } else {
+                console.warn(`[set-user-role] Cannot set custom claims: uid not found for ${userId} (user may not have logged in yet)`);
+            }
             console.log(`[set-user-role] Role for ${userId} updated to '${role}' by ${req.user.email}`);
             res.json({ success: true });
         } catch (err: any) {

@@ -1,8 +1,12 @@
 /**
  * userService — user profile and role management.
  *
- * Handles all CRUD operations on the `users` and `Authorized_Users` Firestore
- * collections.  Authentication / session management lives in authService.
+ * Handles all CRUD operations on the `users` Firestore collection.
+ * Authentication / session management lives in authService.
+ *
+ * Users are created directly in `users/{email}` by admins with status='invited'.
+ * On first login the server updates the document with the Firebase Auth uid,
+ * sets status='active', and assigns custom JWT claims.
  */
 
 import { User } from '../types';
@@ -10,9 +14,9 @@ import {
   db,
   auth,
   doc,
+  collection,
   getDoc,
   setDoc,
-  collection,
   getDocs,
   deleteDoc,
   getIdToken,
@@ -97,16 +101,43 @@ export async function deleteUser(userId: string): Promise<void> {
   }
 }
 
-export async function addUser(email: string, role: 'admin' | 'user'): Promise<void> {
+/**
+ * Add a new user to the `users` collection with status='invited'.
+ * The document is keyed by the user's email address.
+ * The user will be able to log in once they authenticate via Google;
+ * the provision-user endpoint will activate the account on first sign-in.
+ */
+export async function addUser(
+  email: string,
+  role: 'admin' | 'user',
+  firstName: string,
+  lastName: string,
+  preferredName: string,
+  authorizedBy: string,
+): Promise<void> {
   const normalizedEmail = email.toLowerCase().trim();
   try {
-    const authDocRef = doc(db, 'Authorized_Users', normalizedEmail);
-    const existing = await getDoc(authDocRef);
+    const userDocRef = doc(db, 'users', normalizedEmail);
+    const existing = await getDoc(userDocRef);
     if (existing.exists()) {
       throw new Error('User with this email is already authorized.');
     }
-    await setDoc(authDocRef, { email: normalizedEmail, role, addedAt: Date.now() });
+    const now = Date.now();
+    await setDoc(userDocRef, {
+      email: normalizedEmail,
+      firstName,
+      lastName,
+      preferredName,
+      displayName: `${firstName} ${lastName}`.trim() || null,
+      role,
+      status: 'invited',
+      uid: null,
+      authorizedBy,
+      authorizedAt: now,
+      createdAt: now,
+      lastActive: null,
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `Authorized_Users/${normalizedEmail}`);
+    handleFirestoreError(error, OperationType.WRITE, `users/${normalizedEmail}`);
   }
 }
