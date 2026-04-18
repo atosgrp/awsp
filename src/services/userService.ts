@@ -14,7 +14,7 @@ import {
   db,
   auth,
   doc,
-  collection as fsCollection,
+  collection,
   getDoc,
   setDoc,
   getDocs,
@@ -65,7 +65,7 @@ export async function updateUserProfile(
 
 export async function getAllUsers(): Promise<User[]> {
   try {
-    const usersSnap = await getDocs(fsCollection(db, 'users'));
+    const usersSnap = await getDocs(collection(db, 'users'));
     return usersSnap.docs.map((d) => ({ id: d.id, ...(d.data() as object) } as User));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'users');

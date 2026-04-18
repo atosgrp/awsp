@@ -695,7 +695,7 @@ async function startServer() {
                     targetEmail: email,
                     timestamp: now,
                     ip: req.ip ?? 'unknown',
-                }).catch(() => undefined);
+                }).catch((err) => console.error('[provision-user] Failed to log unauthorized attempt:', err));
                 return res.status(403).json({
                     error: 'UNAUTHORIZED: Access Denied. Your account has not been authorized. Please contact an administrator.',
                 });
@@ -795,6 +795,8 @@ async function startServer() {
             const firebaseUid = targetDoc.data()?.uid;
             if (firebaseUid) {
                 await getAuth().setCustomUserClaims(firebaseUid, { verified: true, role });
+            } else {
+                console.warn(`[set-user-role] Cannot set custom claims: uid not found for ${userId} (user may not have logged in yet)`);
             }
             console.log(`[set-user-role] Role for ${userId} updated to '${role}' by ${req.user.email}`);
             res.json({ success: true });
