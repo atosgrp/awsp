@@ -836,7 +836,11 @@ async function startServer() {
     //     Firestore during sign-in.
     // -----------------------------------------------------------------------
     app.post('/api/auth/provision-user', limiter, authenticate, async (req: any, res) => {
-        const { uid, email, name: displayName, picture: photoURL } = req.user;
+        const { uid, email: rawEmail, name: displayName, picture: photoURL } = req.user;
+        // Normalise to lowercase so the whitelist query always matches the
+        // email-keyed Firestore document regardless of how Google capitalises
+        // the address in the JWT (e.g. "Rob@robduffy.com" vs "rob@robduffy.com").
+        const email = (rawEmail ?? '').toLowerCase();
 
         const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((email ?? '').toLowerCase());
 
