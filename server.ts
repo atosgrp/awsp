@@ -194,6 +194,14 @@ const atosGoNextFlow = ai.defineFlow(
 // --- RSS-based Ingestion (runs in-process, called by /api/internal/trigger-ingest) ---
 const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
 
+// -----------------------------------------------------------------------
+// Prompt Version Constants
+// Bump version strings when prompts are intentionally changed to force
+// regeneration of persisted AI artifacts on the next ingestion/schedule run.
+// -----------------------------------------------------------------------
+const ENRICH_PROMPT_VERSION = 'v1';
+const AUDIO_SCRIPT_PROMPT_VERSION = 'v1';
+
 // Field-length limits — match the Firestore security rules and briefingSchema.ts.
 const FIELD_LIMITS: Record<string, number> = {
     title: 199,
@@ -367,6 +375,7 @@ async function runIngestion(): Promise<void> {
             published_at: item.pubDate || new Date().toISOString(),
             status: 'active',
             isVerified: false,
+            enrichPromptVersion: ENRICH_PROMPT_VERSION,
             ...(embedding.length > 0 ? { embedding } : {}),
         });
 
@@ -378,11 +387,28 @@ async function runIngestion(): Promise<void> {
 }
 
 // -----------------------------------------------------------------------
+// Generation Reason Codes — used in structured logs for cost observability.
+// -----------------------------------------------------------------------
+const GENERATION_REASON = {
+    FIRST_TIME: 'FIRST_TIME',
+    STALE_INTERVAL: 'STALE_INTERVAL',
+    MANUAL_TRIGGER: 'MANUAL_TRIGGER',
+} as const;
+type GenerationReason = typeof GENERATION_REASON[keyof typeof GENERATION_REASON];
+
+// -----------------------------------------------------------------------
 // Audio Brief Generation (4-hourly pre-recorded briefings)
 // -----------------------------------------------------------------------
 
 const AUDIO_BRIEFS_COLLECTION = 'audio_briefs';
 const AUDIO_BRIEF_INTERVAL_MS = 4 * 60 * 60 * 1000; // 4 hours
+
+// Firestore-based distributed lock prevents duplicate generation across
+// Cloud Run instances.  Lease expires after 10 minutes to avoid deadlocks.
+const AUDIO_BRIEF_LOCK_LEASE_MS = 10 * 60 * 1000;
+
+// Unique identifier for this server process instance (used in lock documents).
+const INSTANCE_ID = `${process.pid}-${Date.now()}`;
 
 /**
  * Wrap raw L16 PCM bytes (24 kHz, 16-bit, mono) in a WAV container so that
@@ -413,45 +439,162 @@ function createWavBuffer(pcmData: Buffer, sampleRate = 24000): Buffer {
     return wavBuffer;
 }
 
+// -----------------------------------------------------------------------
+// Audio Brief — story selection helpers
+// -----------------------------------------------------------------------
+
 /**
- * Generate an audio brief from the latest live updates, store the WAV file in
- * Firebase Storage, and record the metadata in the audio_briefs Firestore
- * collection.  Skips generation if a brief with identical content already exists.
+ * Fetch all active Live_Briefing_Feed stories published within the last 36 hours.
+ * Uses sort_key (Unix ms timestamp) to filter by recency.
  */
-async function generateAudioBrief(): Promise<string> {
-    console.log('🎙️  Starting audio brief generation...');
+async function fetchStoriesFor36hWindow(): Promise<Array<Record<string, unknown> & { id: string }>> {
+    const since = Date.now() - 36 * 60 * 60 * 1000;
+    const snap = await db.collection('Live_Briefing_Feed')
+        .where('status', '==', 'active')
+        .where('sort_key', '>=', since)
+        .orderBy('sort_key', 'desc')
+        .limit(60)
+        .get();
+    return snap.docs.map(d => ({ id: d.id, ...d.data() })) as Array<Record<string, unknown> & { id: string }>;
+}
+
+/**
+ * Select up to `topN` stories from a 36-hour window, applying a simple
+ * time-based weighting that emphasises the most recent content:
+ *   last 4 hours  → weight 3
+ *   4–12 hours    → weight 2
+ *   12–36 hours   → weight 1
+ *
+ * Items are ranked by (weight desc, sort_key desc) and the top N are returned.
+ */
+function selectTopStoriesWithWeighting(
+    stories: Array<Record<string, unknown> & { id: string }>,
+    topN = 15,
+): Array<Record<string, unknown> & { id: string }> {
+    const now = Date.now();
+    const h4 = now - 4 * 60 * 60 * 1000;
+    const h12 = now - 12 * 60 * 60 * 1000;
+
+    const weighted = stories.map(s => {
+        const sortKey = (s['sort_key'] as number) || 0;
+        let weight: number;
+        if (sortKey >= h4) weight = 3;        // last 4 h
+        else if (sortKey >= h12) weight = 2;  // 4–12 h
+        else weight = 1;                       // 12–36 h
+        return { story: s, weight, sortKey };
+    });
+
+    weighted.sort((a, b) => b.weight - a.weight || b.sortKey - a.sortKey);
+    return weighted.slice(0, topN).map(w => w.story);
+}
+
+/**
+ * Compute a stable content fingerprint from the selected stories and the
+ * current audio script prompt version.  The hash changes when:
+ *   – any story's title, summary, atos_strategic_value, or sort_key changes,
+ *   – a different set of stories is selected, OR
+ *   – AUDIO_SCRIPT_PROMPT_VERSION is bumped.
+ *
+ * Stories are sorted by id before hashing to ensure ordering does not
+ * cause spurious hash churn.
+ */
+function computeAudioBriefContentHash(
+    stories: Array<Record<string, unknown> & { id: string }>,
+): string {
+    const fingerprint = stories
+        .map(s => ({
+            id: s.id,
+            title: s['title'] ?? '',
+            summary: s['summary'] ?? '',
+            atos_strategic_value: s['atos_strategic_value'] ?? '',
+            sort_key: s['sort_key'] ?? 0,
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id));
+
+    return createHash('md5')
+        .update(JSON.stringify({ stories: fingerprint, promptVersion: AUDIO_SCRIPT_PROMPT_VERSION }))
+        .digest('hex');
+}
+
+// -----------------------------------------------------------------------
+// Audio Brief — distributed lock helpers (prevents duplicate generation
+// across Cloud Run instances or rapid repeated calls)
+// -----------------------------------------------------------------------
+
+/**
+ * Attempt to acquire a Firestore-based lock on audio brief generation.
+ * Returns true if the lock was successfully acquired, false otherwise.
+ * The lease expires after AUDIO_BRIEF_LOCK_LEASE_MS to prevent deadlocks.
+ */
+async function acquireAudioBriefLock(): Promise<boolean> {
+    const now = Date.now();
+    const lockRef = db.collection('System_Config').doc('audioBriefLock');
+
+    try {
+        return await db.runTransaction(async (tx) => {
+            const lockDoc = await tx.get(lockRef);
+            if (lockDoc.exists) {
+                const data = lockDoc.data()!;
+                if (data.leaseExpiresAt > now) {
+                    // Lock is held by another instance and has not yet expired.
+                    return false;
+                }
+            }
+            // Either no lock or expired — claim it.
+            tx.set(lockRef, {
+                lockedBy: INSTANCE_ID,
+                lockedAt: now,
+                leaseExpiresAt: now + AUDIO_BRIEF_LOCK_LEASE_MS,
+            });
+            return true;
+        });
+    } catch (err: any) {
+        console.warn('⚠️  Could not acquire audio brief lock:', err.message);
+        return false;
+    }
+}
+
+/** Release the Firestore lock held by this instance. */
+async function releaseAudioBriefLock(): Promise<void> {
+    try {
+        await db.collection('System_Config').doc('audioBriefLock').delete();
+    } catch (err: any) {
+        console.warn('⚠️  Could not release audio brief lock:', err.message);
+    }
+}
+
+// -----------------------------------------------------------------------
+// Audio Brief — core generation
+// -----------------------------------------------------------------------
+
+/**
+ * Generate an audio brief from a pre-selected list of stories, store the
+ * WAV file in Firebase Storage, and record metadata in the audio_briefs
+ * Firestore collection.
+ *
+ * This function is a pure "generate and persist" operation.  All throttle,
+ * material-change, and lock checks are handled by maybeGenerateAudioBrief().
+ */
+async function generateAudioBrief(
+    selectedStories: Array<Record<string, unknown> & { id: string }>,
+    contentHash: string,
+    reason: GenerationReason,
+): Promise<string> {
+    console.log(
+        `🎙️  [CACHE_MISS:${reason}] Starting audio brief generation... ` +
+        `stories=${selectedStories.length}, hash=${contentHash}, promptVersion=${AUDIO_SCRIPT_PROMPT_VERSION}`,
+    );
 
     const storageBucketName = process.env.VITE_FIREBASE_STORAGE_BUCKET;
     if (!storageBucketName) {
         throw new Error('VITE_FIREBASE_STORAGE_BUCKET is not configured — cannot store audio brief.');
     }
 
-    // 1. Fetch the latest active live updates
-    const updatesSnap = await db.collection('Live_Briefing_Feed')
-        .where('status', '==', 'active')
-        .orderBy('sort_key', 'desc')
-        .limit(10)
-        .get();
+    const updateIds = selectedStories.map(u => u.id);
 
-    const updates = updatesSnap.docs.map(d => ({ id: d.id, ...d.data() })) as Array<Record<string, unknown> & { id: string }>;
-    const updateIds = updates.map(u => u.id);
-
-    // 2. Compute content hash — skip if content is unchanged
-    const contentHash = createHash('md5').update(JSON.stringify(updateIds)).digest('hex');
-    const existingSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
-        .where('contentHash', '==', contentHash)
-        .where('status', '==', 'active')
-        .limit(1)
-        .get();
-    if (!existingSnap.empty) {
-        const existingId = existingSnap.docs[0].id;
-        console.log(`ℹ️  Audio brief already exists for this content set (${existingId}).`);
-        return existingId;
-    }
-
-    // 3. Generate SSML podcast script
-    const liveUpdatesText = updates.length > 0
-        ? `\n\nLive Google Updates:\n${JSON.stringify(updates.map(u => ({
+    // 1. Generate SSML podcast script
+    const liveUpdatesText = selectedStories.length > 0
+        ? `\n\nLive Google Updates:\n${JSON.stringify(selectedStories.map(u => ({
             title: u['title'],
             summary: u['summary'],
             atos_strategic_value: u['atos_strategic_value'],
@@ -491,7 +634,7 @@ async function generateAudioBrief(): Promise<string> {
     }
     console.log(`📝 Script generated (${script.length} chars).`);
 
-    // 4. Convert script to speech via Gemini TTS
+    // 2. Convert script to speech via Gemini TTS
     const ttsResult = await genkitAI.models.generateContent({
         model: 'gemini-2.5-flash-preview-tts',
         contents: [{ parts: [{ text: script }] }],
@@ -512,14 +655,14 @@ async function generateAudioBrief(): Promise<string> {
     }
     console.log(`🔊 TTS audio received (${base64Audio.length} base64 chars, mime: ${mimeType}).`);
 
-    // 5. Wrap raw PCM in a WAV container so the browser can decode it
+    // 3. Wrap raw PCM in a WAV container so the browser can decode it
     const pcmBuffer = Buffer.from(base64Audio, 'base64');
     // Extract sample rate from mime type if present (e.g. "audio/pcm;rate=24000")
     const rateMatch = mimeType.match(/rate=(\d+)/);
     const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
     const wavBuffer = mimeType.includes('pcm') ? createWavBuffer(pcmBuffer, sampleRate) : pcmBuffer;
 
-    // 6. Upload WAV to Firebase Storage
+    // 4. Upload WAV to Firebase Storage
     const now = Date.now();
     const docId = `brief-${now}`;
     const storagePath = `audio_briefs/${docId}.wav`;
@@ -529,7 +672,7 @@ async function generateAudioBrief(): Promise<string> {
     });
     console.log(`☁️  Audio uploaded to gs://${storageBucketName}/${storagePath}`);
 
-    // 7. Archive any existing active briefs
+    // 5. Archive any existing active briefs
     const activeSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
         .where('status', '==', 'active')
         .get();
@@ -540,7 +683,7 @@ async function generateAudioBrief(): Promise<string> {
         console.log(`📦 Archived ${activeSnap.size} previous brief(s).`);
     }
 
-    // 8. Save metadata to Firestore
+    // 6. Save metadata to Firestore
     const expiresAt = now + 24 * 60 * 60 * 1000; // 24-hour TTL
     await db.collection(AUDIO_BRIEFS_COLLECTION).doc(docId).set({
         storagePath,
@@ -550,30 +693,104 @@ async function generateAudioBrief(): Promise<string> {
         contentHash,
         status: 'active',
         mimeType: 'audio/wav',
+        promptVersion: AUDIO_SCRIPT_PROMPT_VERSION,
+        generationReason: reason,
     });
 
-    console.log(`✅ Audio brief saved: ${docId}`);
+    console.log(`✅ Audio brief saved: ${docId} [reason=${reason}]`);
     return docId;
 }
 
+// -----------------------------------------------------------------------
+// Audio Brief — scheduled / throttled orchestration
+// -----------------------------------------------------------------------
+
 /**
- * Only generate a new brief if there is no active brief younger than
- * AUDIO_BRIEF_INTERVAL_MS.  This prevents duplicate generation when
- * multiple server instances are running (e.g. Cloud Run auto-scaling).
+ * Orchestrate audio brief generation with:
+ *   1. 4-hour throttle  (unless bypassThrottle is true)
+ *   2. Material-change check  (hash of selected stories + prompt version)
+ *   3. Firestore-based distributed lock  (prevents duplicate generation
+ *      across multiple Cloud Run instances)
+ *   4. Post-lock re-check to handle the race window between step 1 and 3
+ *
+ * All log lines include a structured [CACHE_HIT:<reason>] or
+ * [CACHE_MISS:<reason>] tag for cost observability.
  */
-async function maybeGenerateAudioBrief(): Promise<void> {
+async function maybeGenerateAudioBrief(
+    options: { bypassThrottle?: boolean; reason?: GenerationReason } = {},
+): Promise<void> {
+    const { bypassThrottle = false, reason } = options;
+
     try {
-        const cutoff = Date.now() - AUDIO_BRIEF_INTERVAL_MS;
-        const recentSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+        // 1. Pre-check: 4-hour throttle (skip for manual admin triggers)
+        if (!bypassThrottle) {
+            const cutoff = Date.now() - AUDIO_BRIEF_INTERVAL_MS;
+            const recentSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
+                .where('status', '==', 'active')
+                .where('generatedAt', '>', cutoff)
+                .limit(1)
+                .get();
+            if (!recentSnap.empty) {
+                console.log('ℹ️  [CACHE_HIT:STALE_INTERVAL] Recent audio brief found — skipping generation.');
+                return;
+            }
+        }
+
+        // 2. Fetch 36-hour story window and compute content hash
+        const allStories = await fetchStoriesFor36hWindow();
+        const selectedStories = selectTopStoriesWithWeighting(allStories);
+        const newContentHash = computeAudioBriefContentHash(selectedStories);
+
+        // 3. Material-change check: compare hash with the current active brief
+        const activeSnap = await db.collection(AUDIO_BRIEFS_COLLECTION)
             .where('status', '==', 'active')
-            .where('generatedAt', '>', cutoff)
             .limit(1)
             .get();
-        if (!recentSnap.empty) {
-            console.log('ℹ️  Recent audio brief found — skipping scheduled generation.');
+
+        const resolvedReason: GenerationReason =
+            reason ?? (activeSnap.empty ? GENERATION_REASON.FIRST_TIME : GENERATION_REASON.STALE_INTERVAL);
+
+        // 3. Material-change check: always compare hash with current active brief
+        //    (applies even for manual triggers to avoid regenerating identical content)
+        if (!activeSnap.empty) {
+            const existingHash = activeSnap.docs[0].data().contentHash;
+            if (existingHash === newContentHash) {
+                console.log(
+                    `ℹ️  [CACHE_HIT:MATERIAL_CHANGE] No material change detected ` +
+                    `(hash=${newContentHash}) — skipping generation.`,
+                );
+                return;
+            }
+        }
+
+        // 4. Acquire distributed Firestore lock
+        const lockAcquired = await acquireAudioBriefLock();
+        if (!lockAcquired) {
+            console.log('ℹ️  [CACHE_HIT:LOCK_HELD] Another server instance holds the audio brief lock — skipping generation.');
             return;
         }
-        await generateAudioBrief();
+
+        // 5. Post-lock re-check: handle race where another instance just finished
+        if (!bypassThrottle) {
+            const cutoff = Date.now() - AUDIO_BRIEF_INTERVAL_MS;
+            const recentSnapPost = await db.collection(AUDIO_BRIEFS_COLLECTION)
+                .where('status', '==', 'active')
+                .where('generatedAt', '>', cutoff)
+                .limit(1)
+                .get();
+            if (!recentSnapPost.empty) {
+                console.log('ℹ️  [CACHE_HIT:STALE_INTERVAL] Post-lock check: brief already generated by another instance.');
+                await releaseAudioBriefLock();
+                return;
+            }
+        }
+
+        // 6. Generate
+        try {
+            await generateAudioBrief(selectedStories, newContentHash, resolvedReason);
+        } finally {
+            await releaseAudioBriefLock();
+        }
     } catch (err: any) {
         console.error('❌ Scheduled audio brief generation failed:', err.message);
     }
@@ -1234,9 +1451,10 @@ async function startServer() {
 
         res.json({ status: 'started' });
 
-        generateAudioBrief().catch((err: any) =>
-            console.error('❌ Manual audio brief generation failed:', err.message)
-        );
+        maybeGenerateAudioBrief({ bypassThrottle: true, reason: GENERATION_REASON.MANUAL_TRIGGER })
+            .catch((err: any) =>
+                console.error('❌ Manual audio brief generation failed:', err.message)
+            );
     });
 
     /**
@@ -1269,7 +1487,7 @@ async function startServer() {
 
             // No active brief found — trigger generation immediately in background
             res.json({ status: 'generating' });
-            maybeGenerateAudioBrief().catch((err: any) =>
+            maybeGenerateAudioBrief({ reason: GENERATION_REASON.FIRST_TIME }).catch((err: any) =>
                 console.error('❌ Initial audio brief generation failed:', err.message)
             );
         } catch (err: any) {
