@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Lead, BingoBoard, KnowledgeDoc, TeamPin, LiveBriefing } from '../types';
+import { User, BingoBoard, TeamPin, LiveBriefing } from '../types';
 import { leadService } from '../services/leadService';
 import { bingoService } from '../services/bingoService';
 import { teamRadarService } from '../services/teamRadarService';
-import { knowledgeService } from '../services/knowledgeService';
-import { geminiService } from '../services/geminiService';
 import { intelService } from '../services/intelService';
 import { Camera, Mic, Mail, Image as ImageIcon, MapPin, Loader2, Sparkles, ChevronRight, Trophy, Target, Users, Globe } from 'lucide-react';
 import { GoogleMap, useJsApiLoader, Marker } from '@react-google-maps/api';
@@ -72,32 +70,12 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
       setTeamPins(pins);
     });
 
-    // Subscribe to Live Briefings
+    // Subscribe to Live Briefings — server-side ingestion is the sole Gemini
+    // call path; the client simply reads what is already persisted in Firestore.
     const unsubscribeBriefings = intelService.subscribeToBriefings((updates) => {
-      if (updates.length > 0) {
-        setLiveUpdates(updates);
-        setIsLoadingUpdates(false);
-      }
+      setLiveUpdates(updates);
+      setIsLoadingUpdates(false);
     });
-
-    // Fetch Live Updates if none exist
-    const fetchUpdates = async () => {
-      if (liveUpdates.length === 0) {
-        setIsLoadingUpdates(true);
-        try {
-          const docs = await knowledgeService.getAllDocs();
-          const updates = await geminiService.fetchLiveGoogleUpdates(docs);
-          if (updates.length > 0) {
-            await intelService.saveBriefings(updates);
-          }
-        } catch (error) {
-          console.error("Failed to fetch live updates", error);
-        } finally {
-          setIsLoadingUpdates(false);
-        }
-      }
-    };
-    fetchUpdates();
 
     return () => {
       unsubscribeLeads();
