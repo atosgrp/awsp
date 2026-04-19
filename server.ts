@@ -801,7 +801,15 @@ async function startServer() {
     const PORT = process.env.PORT || 8080;
 
     app.set('trust proxy', 1);
-    app.use(helmet({ contentSecurityPolicy: false }));
+    // crossOriginOpenerPolicy is set to 'same-origin-allow-popups' so that
+    // Firebase Auth popup/redirect flows work correctly on mobile Chrome,
+    // where the default 'same-origin' COOP policy breaks OAuth state handoff.
+    app.use(
+        helmet({
+            contentSecurityPolicy: false,
+            crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+        }),
+    );
     app.use(cors());
     app.use(express.json({ limit: '50mb' }));
 
