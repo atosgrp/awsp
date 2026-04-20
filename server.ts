@@ -842,11 +842,17 @@ async function startServer() {
 
     // Restrict CORS to the configured origin.
     // ALLOWED_ORIGIN should be set to the production Cloud Run URL in production.
-    // In development (NODE_ENV !== 'production'), all origins are allowed so that
-    // `vite dev` and local testing work without extra configuration.
+    // In development (NODE_ENV !== 'production'), explicit localhost origins are
+    // allowed so that `vite dev` and local testing work without extra configuration.
+    const devOrigins = [
+        'http://localhost:3000',
+        'http://localhost:5173',
+        'http://127.0.0.1:3000',
+        'http://127.0.0.1:5173',
+    ];
     const corsOrigin = process.env.ALLOWED_ORIGIN
-        ? process.env.ALLOWED_ORIGIN.split(',').map((o) => o.trim())
-        : (process.env.NODE_ENV === 'production' ? false : '*');
+        ? process.env.ALLOWED_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
+        : (process.env.NODE_ENV === 'production' ? false : devOrigins);
     app.use(cors({ origin: corsOrigin }));
     app.use(express.json({ limit: '50mb' }));
 
@@ -1630,7 +1636,9 @@ async function startServer() {
         console.log(`🚀 Engine running on port ${PORT}`);
 
         // Load the Gemini Context Cache name from Firestore so RAG calls can use it.
-        loadGeminiCacheName().catch(() => {});
+        loadGeminiCacheName().catch((err: unknown) =>
+            console.error('❌ Failed to load Gemini Context Cache at startup:', err instanceof Error ? err.message : err)
+        );
 
         // Schedule 4-hourly audio brief generation.
         // On startup, check whether a recent brief exists and generate one if not.

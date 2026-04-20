@@ -221,7 +221,8 @@ export default function AdminDashboard({ user }: { user: User }) {
         },
       });
       if (!response.ok) {
-        const err = await response.json().catch(() => ({})) as { error?: string };
+        type ErrorResponse = { error?: string };
+        const err: ErrorResponse = await response.json().catch(() => ({} as ErrorResponse));
         throw new Error(err.error || 'Failed to start sync');
       }
       alert('Document sync and vectorization started in the background. This may take a few minutes.');
