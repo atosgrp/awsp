@@ -162,7 +162,8 @@ service cloud.firestore {
     }
 
     match /System_Config/{configId} {
-      allow read: if true;
+      // Restrict to authenticated users — previously allowed unauthenticated reads.
+      allow read: if isAuthenticated();
       // Admin SDK (server-side) bypasses rules; client-side writes require admin.
       allow write: if isAdmin();
     }

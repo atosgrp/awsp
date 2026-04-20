@@ -111,6 +111,29 @@ function getCacheKey(prompt: string): string {
 const MAX_CHARS_PER_CHUNK = 1500;
 const MAX_CONTEXT_CHARS = 7500;
 
+// --- Gemini Context Cache ---
+// Populated at startup from System_Config/gemini_cache (written by syncDocsWorker).
+// When set, every RAG call passes the cache name to Gemini so the pre-processed
+// knowledge corpus tokens are billed at the cached-token rate (~75% cheaper).
+let geminiCacheName: string | null = null;
+
+async function loadGeminiCacheName(): Promise<void> {
+    try {
+        const cacheDoc = await db.collection('System_Config').doc('gemini_cache').get();
+        if (cacheDoc.exists) {
+            const name = cacheDoc.data()?.cacheName;
+            if (typeof name === 'string' && name) {
+                geminiCacheName = name;
+                console.log(`✅ Gemini Context Cache loaded: ${geminiCacheName}`);
+            }
+        } else {
+            console.log('ℹ️  No Gemini Context Cache found in System_Config. Run syncDocsWorker to create one.');
+        }
+    } catch (e: any) {
+        console.warn('⚠️  Could not load Gemini Context Cache name:', e.message);
+    }
+}
+
 // EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
 // src/lib/embeddingConfig.ts — single source of truth shared with
 // syncDocsWorker.ts. Use the plain model name (no 'googleai/' prefix) because
@@ -154,7 +177,13 @@ const atosGoNextFlow = ai.defineFlow(
                 contextText = contextText.substring(0, MAX_CONTEXT_CHARS);
             }
 
-            // Using gemini-2.5-flash to avoid 404 errors on older endpoints
+            // Using gemini-2.5-flash to avoid 404 errors on older endpoints.
+            // When a Context Cache is available, pass it so Gemini bills the
+            // knowledge-corpus tokens at the cached-token rate (~75% cheaper).
+            const ragConfig: Record<string, unknown> = { temperature: 0.3 };
+            if (geminiCacheName) {
+                ragConfig.cachedContent = geminiCacheName;
+            }
             const llmResponse = await ai.generate({
                 model: 'googleai/gemini-2.5-flash',
                 prompt: `
@@ -162,7 +191,7 @@ const atosGoNextFlow = ai.defineFlow(
                   CONTEXT: ${contextText || "No matching documents found."} 
                   QUESTION: ${actualQuestion}
                 `,
-                config: { temperature: 0.3 }
+                config: ragConfig,
             });
 
             return llmResponse.text;
@@ -810,7 +839,21 @@ async function startServer() {
             crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
         }),
     );
-    app.use(cors());
+
+    // Restrict CORS to the configured origin.
+    // ALLOWED_ORIGIN should be set to the production Cloud Run URL in production.
+    // In development (NODE_ENV !== 'production'), explicit localhost origins are
+    // allowed so that `vite dev` and local testing work without extra configuration.
+    const devOrigins = [
+        'http://localhost:3000',
+        'http://localhost:5173',
+        'http://127.0.0.1:3000',
+        'http://127.0.0.1:5173',
+    ];
+    const corsOrigin = process.env.ALLOWED_ORIGIN
+        ? process.env.ALLOWED_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
+        : (process.env.NODE_ENV === 'production' ? false : devOrigins);
+    app.use(cors({ origin: corsOrigin }));
     app.use(express.json({ limit: '50mb' }));
 
     const limiter = rateLimit({
@@ -1591,6 +1634,11 @@ async function startServer() {
 
     app.listen(Number(PORT), '0.0.0.0', () => {
         console.log(`🚀 Engine running on port ${PORT}`);
+
+        // Load the Gemini Context Cache name from Firestore so RAG calls can use it.
+        loadGeminiCacheName().catch((err: unknown) =>
+            console.error('❌ Failed to load Gemini Context Cache at startup:', err instanceof Error ? err.message : err)
+        );
 
         // Schedule 4-hourly audio brief generation.
         // On startup, check whether a recent brief exists and generate one if not.

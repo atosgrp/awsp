@@ -315,48 +315,6 @@ export const geminiService = {
     }
   },
 
-  // ---------------------------------------------------------------------------
-  // Live Intel Feed
-  // ---------------------------------------------------------------------------
-
-  async fetchLiveGoogleUpdates(docs: KnowledgeDoc[]): Promise<LiveBriefing[]> {
-    try {
-      const docContext = docs.map((d) => ({ id: d.id, title: d.title }));
-
-      const prompt =
-        `Search for the latest news and announcements from Google Cloud or Google Next. ` +
-        `Return a JSON array of the top 3-5 most important updates.\n\n` +
-        `For each update, you MUST generate:\n` +
-        `- title: A short, catchy title\n` +
-        `- summary: A 1-2 sentence summary\n` +
-        `- url: A link to the news (or a placeholder if not found)\n` +
-        `- relevantDocId: If this news relates to any of the following Atos documents, provide the document ID. Otherwise null.\n` +
-        `- atos_strategic_value: 2-3 sentences on the direct value-add for Atos and its clients.\n` +
-        `- outreach_icebreaker_text: One professional sentence usable as a follow-up email opener. Use the placeholder [Area of Interest].\n\n` +
-        `Atos Documents:\n${JSON.stringify(docContext)}`;
-
-      const text = await callAI(prompt, false, /* expectJson */ true);
-      const updates = parseAIJson<any[]>(text);
-      if (!Array.isArray(updates)) return [];
-
-      return updates.map((u: any, idx: number) => {
-        const now = Date.now();
-        return {
-          ...u,
-          id: `update-${now}-${idx}`,
-          timestamp: now,
-          sort_key: now,
-          published_at: new Date().toISOString(),
-          status: 'active',
-          isVerified: false,
-        };
-      }) as LiveBriefing[];
-    } catch (error) {
-      console.error('Error fetching live updates:', error);
-      return [];
-    }
-  },
-
   async parseDemoInfoSheet(markdown: string): Promise<Partial<Demo>> {
     try {
       const prompt =

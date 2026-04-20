@@ -10,7 +10,6 @@ import { knowledgeService } from '../services/knowledgeService';
 import { bingoService } from '../services/bingoService';
 import { intelService } from '../services/intelService';
 import { motion, AnimatePresence } from 'motion/react';
-import { GoogleGenAI, Type as GeminiType } from "@google/genai";
 import Markdown from 'react-markdown';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import * as mammoth from 'mammoth';
@@ -213,17 +212,23 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleSyncDocs = async () => {
     setIsSyncing(true);
     try {
-      const response = await fetch('/api/internal/sync-docs', {
+      const token = await getIdToken();
+      const response = await fetch('/api/internal/trigger-ingest', {
         method: 'POST',
         headers: {
-          'x-worker-secret': 'atos-intel-worker-2026'
-        }
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
       });
-      if (!response.ok) throw new Error('Failed to start sync');
+      if (!response.ok) {
+        type ErrorResponse = { error?: string };
+        const err: ErrorResponse = await response.json().catch(() => ({} as ErrorResponse));
+        throw new Error(err.error || 'Failed to start sync');
+      }
       alert('Document sync and vectorization started in the background. This may take a few minutes.');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Sync error:', error);
-      alert('Failed to start document sync.');
+      alert(error.message || 'Failed to start document sync.');
     } finally {
       setIsSyncing(false);
     }
@@ -1584,24 +1589,20 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
     if (!file) return;
 
     setIsAnalyzing(true);
-    setStatus('Reading video file...');
-    setProgress(10);
+    setStatus('Analyzing video content with Gemini AI...');
+    setProgress(30);
 
     try {
-      const reader = new FileReader();
-      const base64Promise = new Promise<string>((resolve) => {
-        reader.onloadend = () => {
-          const base64String = (reader.result as string).split(',')[1];
-          resolve(base64String);
-        };
-      });
-      reader.readAsDataURL(file);
-      const base64Data = await base64Promise;
+      // Note: video bytes are not sent to the AI — the prompt is constructed from
+      // the file's metadata (name, size, type).  Full multimodal video analysis
+      // requires a dedicated server-side endpoint with the Gemini File API.
+      const prompt =
+        `Analyze a demo video titled "${file.name}" (size: ${(file.size / 1024 / 1024).toFixed(1)} MB, type: ${file.type || 'video'}) ` +
+        `and generate all necessary information to create a comprehensive demo station entry. ` +
+        `Infer the likely demo topic from the filename. Return ONLY valid JSON (no markdown fences) with these exact keys: ` +
+        `title, description, valueProposition, importanceAndInnovation, demoIntro, instructions, scriptOutline, closingRemarks, category, introImagePrompts (array of 3 image description strings).`;
 
-      setStatus('Analyzing video content with Gemini AI...');
-      setProgress(40);
-
-      const prompt = `Analyze this demo video and extract all necessary information to create a comprehensive demo station entry. Return JSON.`;
+      setProgress(50);
       const text = await geminiService.generateContent(prompt);
       const result = JSON.parse(text || '{}');
       setStatus('Generating intro images...');
