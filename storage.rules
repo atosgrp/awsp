@@ -10,7 +10,8 @@ service firebase.storage {
     function isAdmin() {
       return isAuthenticated() && (
         request.auth.token.email == "rob.duffy@atos.net" ||
-        request.auth.token.email == "rob.duffy@eviden.com"
+        request.auth.token.email == "rob.duffy@eviden.com" ||
+        request.auth.token.role == 'admin'
       );
     }
 

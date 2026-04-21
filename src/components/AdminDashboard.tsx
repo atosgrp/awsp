@@ -9,6 +9,7 @@ import { photoService } from '../services/photoService';
 import { knowledgeService } from '../services/knowledgeService';
 import { bingoService } from '../services/bingoService';
 import { intelService } from '../services/intelService';
+import { parseAIJson } from '../lib/aiClient';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -1603,8 +1604,8 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
         `title, description, valueProposition, importanceAndInnovation, demoIntro, instructions, scriptOutline, closingRemarks, category, introImagePrompts (array of 3 image description strings).`;
 
       setProgress(50);
-      const text = await geminiService.generateContent(prompt);
-      const result = JSON.parse(text || '{}');
+      const text = await geminiService.generateContent(prompt, true);
+      const result = parseAIJson<Record<string, unknown>>(text || '{}');
       setStatus('Generating intro images...');
       setProgress(70);
 

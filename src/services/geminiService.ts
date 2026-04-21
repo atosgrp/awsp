@@ -285,8 +285,8 @@ export const geminiService = {
   // Generic generation (used by AdminDashboard for video analysis and scripts)
   // ---------------------------------------------------------------------------
 
-  async generateContent(prompt: string): Promise<string> {
-    return callAI(prompt);
+  async generateContent(prompt: string, expectJson = false): Promise<string> {
+    return callAI(prompt, false, expectJson);
   },
 
   // ---------------------------------------------------------------------------
