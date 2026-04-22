@@ -195,9 +195,22 @@ export default function AtosIntel({ user }: AtosIntelProps) {
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    await fetchInitialUpdates();
-    setIsRefreshing(false);
-    toast.success('Feed updated');
+    try {
+      if (user.role === 'admin') {
+        // Trigger server-side ingestion; it runs in the background and new
+        // articles will arrive automatically via the subscribeToBriefings listener.
+        await intelService.triggerIngest();
+        toast.success('Ingestion started — new articles will appear shortly');
+      } else {
+        await fetchInitialUpdates();
+        toast.success('Feed updated');
+      }
+    } catch (error) {
+      console.error('Failed to refresh feed', error);
+      toast.error('Failed to refresh feed');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const handleDeleteItem = async (item: LiveBriefing, index: number) => {

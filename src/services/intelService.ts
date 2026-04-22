@@ -14,7 +14,7 @@ import {
   QueryDocumentSnapshot,
   addDoc,
 } from 'firebase/firestore';
-import { db, auth } from '../lib/firebase';
+import { db, auth, getIdToken } from '../lib/firebase';
 import { LiveBriefing } from '../types';
 import { OperationType, handleFirestoreError } from '../lib/firestoreError';
 import { sanitiseBriefing } from '../lib/briefingSchema';
@@ -156,6 +156,25 @@ export const intelService = {
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'System_Config/intel_feed_config');
+    }
+  },
+
+  /**
+   * Trigger a server-side RSS ingestion run.
+   * Requires the caller to be an admin; responds immediately while
+   * ingestion runs in the background on the server.
+   */
+  async triggerIngest(): Promise<void> {
+    const token = await getIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const response = await fetch('/api/internal/trigger-ingest', {
+      method: 'POST',
+      headers,
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({})) as { error?: string };
+      throw new Error(error.error || 'Failed to trigger ingestion');
     }
   },
 };

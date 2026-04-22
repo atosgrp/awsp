@@ -222,6 +222,7 @@ const atosGoNextFlow = ai.defineFlow(
 
 // --- RSS-based Ingestion (runs in-process, called by /api/internal/trigger-ingest) ---
 const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
+const NEWS_INGEST_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 // -----------------------------------------------------------------------
 // Prompt Version Constants
@@ -1639,6 +1640,15 @@ async function startServer() {
         loadGeminiCacheName().catch((err: unknown) =>
             console.error('❌ Failed to load Gemini Context Cache at startup:', err instanceof Error ? err.message : err)
         );
+
+        // Schedule hourly RSS news ingestion.
+        // Run immediately on startup so the feed is populated right away.
+        runIngestion().catch((err: any) => console.error('❌ Initial RSS ingestion failed:', err.message));
+        setInterval(
+            () => runIngestion().catch((err: any) => console.error('❌ Scheduled RSS ingestion failed:', err.message)),
+            NEWS_INGEST_INTERVAL_MS,
+        );
+        console.log('⏰ News ingestion scheduler started (1-hour interval).');
 
         // Schedule 4-hourly audio brief generation.
         // On startup, check whether a recent brief exists and generate one if not.
