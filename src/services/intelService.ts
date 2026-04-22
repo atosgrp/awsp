@@ -134,23 +134,34 @@ export const intelService = {
     }
   },
 
-  async getIntelFeedConfig(): Promise<{ searchQuery: string }> {
+  async getIntelFeedConfig(): Promise<{ searchQuery: string; domainWhitelist: string[] }> {
     try {
       const snap = await getDoc(doc(db, 'System_Config', 'intel_feed_config'));
       if (snap.exists()) {
         const data = snap.data();
-        return { searchQuery: typeof data.searchQuery === 'string' ? data.searchQuery : '' };
+        const domainWhitelist = Array.isArray(data.domainWhitelist)
+          ? (data.domainWhitelist as unknown[]).filter((d): d is string => typeof d === 'string')
+          : [];
+        return {
+          searchQuery: typeof data.searchQuery === 'string' ? data.searchQuery : '',
+          domainWhitelist,
+        };
       }
-      return { searchQuery: '' };
+      return { searchQuery: '', domainWhitelist: [] };
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, 'System_Config/intel_feed_config');
     }
   },
 
-  async saveIntelFeedConfig(searchQuery: string, updatedBy: string): Promise<void> {
+  async saveIntelFeedConfig(
+    searchQuery: string,
+    updatedBy: string,
+    domainWhitelist: string[] = [],
+  ): Promise<void> {
     try {
       await setDoc(doc(db, 'System_Config', 'intel_feed_config'), {
         searchQuery,
+        domainWhitelist,
         updatedAt: Date.now(),
         updatedBy,
       });
