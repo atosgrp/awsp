@@ -197,12 +197,14 @@ export default function AtosIntel({ user }: AtosIntelProps) {
     setIsRefreshing(true);
     try {
       if (user.role === 'admin') {
+        // Trigger server-side ingestion; it runs in the background and new
+        // articles will arrive automatically via the subscribeToBriefings listener.
         await intelService.triggerIngest();
-        // Give the server a moment to start writing new articles before re-fetching
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        toast.success('Ingestion started — new articles will appear shortly');
+      } else {
+        await fetchInitialUpdates();
+        toast.success('Feed updated');
       }
-      await fetchInitialUpdates();
-      toast.success('Feed updated');
     } catch (error) {
       console.error('Failed to refresh feed', error);
       toast.error('Failed to refresh feed');
