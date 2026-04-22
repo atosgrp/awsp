@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, getDocs, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, getDocs, deleteDoc, writeBatch } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { BingoBoard, BingoTile } from '../types';
 
@@ -164,10 +164,11 @@ export const bingoService = {
   async resetAllBoards(): Promise<void> {
     try {
       const snapshot = await getDocs(collection(db, COLLECTION_NAME));
-      const deletePromises = snapshot.docs.map(docSnapshot => 
-        deleteDoc(doc(db, COLLECTION_NAME, docSnapshot.id))
+      const batch = writeBatch(db);
+      snapshot.docs.forEach(docSnapshot =>
+        batch.delete(doc(db, COLLECTION_NAME, docSnapshot.id))
       );
-      await Promise.all(deletePromises);
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, COLLECTION_NAME);
       throw error;

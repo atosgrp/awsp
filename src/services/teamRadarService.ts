@@ -1,4 +1,4 @@
-import { collection, doc, setDoc, deleteDoc, getDocs, onSnapshot, query, where, orderBy } from 'firebase/firestore';
+import { collection, doc, setDoc, deleteDoc, getDocs, onSnapshot, query, where, orderBy, writeBatch } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { TeamPin } from '../types';
 
@@ -93,8 +93,9 @@ export const teamRadarService = {
     try {
       const q = query(collection(db, COLLECTION_NAME));
       const snapshot = await getDocs(q);
-      const deletePromises = snapshot.docs.map(doc => deleteDoc(doc.ref));
-      await Promise.all(deletePromises);
+      const batch = writeBatch(db);
+      snapshot.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, COLLECTION_NAME);
       throw error;

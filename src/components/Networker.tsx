@@ -182,7 +182,7 @@ export default function Networker({ user }: NetworkerProps) {
   const handleDeleteLead = async (leadId: string) => {
     try {
       await leadService.deleteLead(leadId);
-      await loadLeads();
+      setLeads(prev => prev.filter(l => l.id !== leadId));
       setLeadToDelete(null);
     } catch (error) {
       console.error('Failed to delete lead', error);
@@ -213,8 +213,10 @@ export default function Networker({ user }: NetworkerProps) {
 
       if (currentLead.id) {
         await leadService.updateLead(currentLead.id, leadToSave);
+        setLeads(prev => prev.map(l => l.id === currentLead.id ? { ...leadToSave, id: currentLead.id! } : l));
       } else {
-        await leadService.createLead(leadToSave);
+        const newLead = await leadService.createLead(leadToSave);
+        setLeads(prev => [newLead, ...prev]);
         
         // Webhook for high value leads
         if (leadToSave.heatRating >= 4) {
@@ -236,7 +238,6 @@ export default function Networker({ user }: NetworkerProps) {
         }
       }
 
-      await loadLeads();
       setView('list');
     } catch (error) {
       console.error('Failed to save lead', error);

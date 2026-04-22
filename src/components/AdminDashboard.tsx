@@ -92,6 +92,9 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
   const [isIntelIngesting, setIsIntelIngesting] = useState(false);
 
+  // Fetch demos and runs once on mount (or if the user's role changes).
+  // This is separated from the view-specific effect so that switching tabs
+  // does not trigger redundant full-collection reads on demos/runs.
   useEffect(() => {
     const fetchData = async () => {
       try {
@@ -106,6 +109,10 @@ export default function AdminDashboard({ user }: { user: User }) {
       }
     };
     fetchData();
+  }, [user.role]);
+
+  // Load tab-specific data whenever the active view changes.
+  useEffect(() => {
     if (view === 'users') {
       loadUsers();
     } else if (view === 'leads') {
@@ -117,7 +124,7 @@ export default function AdminDashboard({ user }: { user: User }) {
     } else if (view === 'intel') {
       loadIntelConfig();
     }
-  }, [view, user.role]);
+  }, [view]);
 
   const loadIntelConfig = async () => {
     setIsIntelConfigLoading(true);
@@ -380,7 +387,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleUpdateRole = async (userId: string, role: 'admin' | 'user') => {
     try {
       await updateUserRole(userId, role);
-      loadUsers();
+      setUsers(prev => prev.map(u => u.id === userId ? { ...u, role } : u));
     } catch (error) {
       console.error('Failed to update role:', error);
       alert('Failed to update user role.');
@@ -391,7 +398,7 @@ export default function AdminDashboard({ user }: { user: User }) {
     if (userToDelete) {
       try {
         await deleteUser(userToDelete.id);
-        loadUsers();
+        setUsers(prev => prev.filter(u => u.id !== userToDelete.id));
         setUserToDelete(null);
       } catch (error) {
         console.error('Failed to delete user:', error);
@@ -424,8 +431,11 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleSave = async (demo: Demo) => {
     try {
       await demoService.saveDemo(demo);
-      const updatedDemos = await demoService.getDemos();
-      setDemos(updatedDemos);
+      // Remove any existing entry with the same id, then insert and re-sort.
+      // This handles both create (new id) and edit (title may have changed).
+      setDemos(prev =>
+        [...prev.filter(d => d.id !== demo.id), demo].sort((a, b) => a.title.localeCompare(b.title))
+      );
       setEditingDemo(null);
       setIsAdding(false);
     } catch (error) {
@@ -466,8 +476,7 @@ export default function AdminDashboard({ user }: { user: User }) {
       };
 
       await demoService.saveDemo(newDemo);
-      const updatedDemos = await demoService.getDemos();
-      setDemos(updatedDemos);
+      setDemos(prev => [...prev, newDemo].sort((a, b) => a.title.localeCompare(b.title)));
       alert('Demo imported successfully!');
     } catch (error) {
       console.error('Failed to import demo', error);
@@ -486,8 +495,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const confirmDelete = async () => {
     if (demoToDelete) {
       await demoService.deleteDemo(demoToDelete.id);
-      const updatedDemos = await demoService.getDemos();
-      setDemos(updatedDemos);
+      setDemos(prev => prev.filter(d => d.id !== demoToDelete.id));
       setDemoToDelete(null);
     }
   };
