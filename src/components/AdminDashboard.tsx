@@ -252,7 +252,13 @@ export default function AdminDashboard({ user }: { user: User }) {
   };
 
   const handleAddDomain = () => {
-    const trimmed = newDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    let trimmed = newDomain.trim().toLowerCase();
+    try {
+      const url = new URL(trimmed.includes('://') ? trimmed : `https://${trimmed}`);
+      trimmed = url.hostname;
+    } catch {
+      trimmed = trimmed.replace(/^https?:\/\//, '').split('/')[0].split('?')[0];
+    }
     if (!trimmed || intelDomainWhitelist.includes(trimmed)) return;
     setIntelDomainWhitelist(prev => [...prev, trimmed]);
     setNewDomain('');
@@ -260,6 +266,10 @@ export default function AdminDashboard({ user }: { user: User }) {
 
   const handleRemoveDomain = (domain: string) => {
     setIntelDomainWhitelist(prev => prev.filter(d => d !== domain));
+  };
+
+  const handleDomainKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') { e.preventDefault(); handleAddDomain(); }
   };
 
   const handleTriggerIngest = async () => {
@@ -1002,7 +1012,7 @@ export default function AdminDashboard({ user }: { user: User }) {
                     type="text"
                     value={newDomain}
                     onChange={(e) => setNewDomain(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddDomain(); } }}
+                    onKeyDown={handleDomainKeyDown}
                     className="flex-1 px-4 py-2 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
                     placeholder="e.g. blog.google.com"
                   />
