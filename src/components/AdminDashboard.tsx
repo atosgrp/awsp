@@ -86,6 +86,8 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [newUserPreferredName, setNewUserPreferredName] = useState('');
   const [isSubmittingUser, setIsSubmittingUser] = useState(false);
   const [intelSearchQuery, setIntelSearchQuery] = useState('');
+  const [intelDomainWhitelist, setIntelDomainWhitelist] = useState<string[]>([]);
+  const [newDomain, setNewDomain] = useState('');
   const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
   const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
   const [isIntelIngesting, setIsIntelIngesting] = useState(false);
@@ -124,6 +126,7 @@ export default function AdminDashboard({ user }: { user: User }) {
       setIntelSearchQuery(
         config.searchQuery || '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)'
       );
+      setIntelDomainWhitelist(config.domainWhitelist ?? []);
     } catch (error) {
       console.error('Failed to load intel feed config', error);
     } finally {
@@ -238,7 +241,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleSaveIntelConfig = async () => {
     setIsIntelConfigSaving(true);
     try {
-      await intelService.saveIntelFeedConfig(intelSearchQuery, user.email);
+      await intelService.saveIntelFeedConfig(intelSearchQuery, user.email, intelDomainWhitelist);
       alert('Search terms saved successfully.');
     } catch (error) {
       console.error('Failed to save intel config', error);
@@ -246,6 +249,17 @@ export default function AdminDashboard({ user }: { user: User }) {
     } finally {
       setIsIntelConfigSaving(false);
     }
+  };
+
+  const handleAddDomain = () => {
+    const trimmed = newDomain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (!trimmed || intelDomainWhitelist.includes(trimmed)) return;
+    setIntelDomainWhitelist(prev => [...prev, trimmed]);
+    setNewDomain('');
+  };
+
+  const handleRemoveDomain = (domain: string) => {
+    setIntelDomainWhitelist(prev => prev.filter(d => d !== domain));
   };
 
   const handleTriggerIngest = async () => {
@@ -975,6 +989,55 @@ export default function AdminDashboard({ user }: { user: User }) {
                   placeholder={'"Google Cloud Next 2026" AND (announcements OR keynote OR launch)'}
                 />
               </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">
+                  Domain Whitelist
+                </label>
+                <p className="text-xs text-[#5F6368]">
+                  Only articles from these domains will be ingested. Leave empty to allow all sources.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newDomain}
+                    onChange={(e) => setNewDomain(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddDomain(); } }}
+                    className="flex-1 px-4 py-2 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
+                    placeholder="e.g. blog.google.com"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddDomain}
+                    disabled={!newDomain.trim()}
+                    className="flex items-center gap-1 px-4 py-2 rounded-xl bg-[#0066A1] text-white text-sm font-medium hover:bg-[#00558A] disabled:bg-[#F1F3F4] disabled:text-[#5F6368] transition-colors"
+                  >
+                    <Plus size={16} />
+                    Add
+                  </button>
+                </div>
+                {intelDomainWhitelist.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {intelDomainWhitelist.map(domain => (
+                      <span
+                        key={domain}
+                        className="flex items-center gap-1.5 px-3 py-1 bg-[#E6F0F6] text-[#0066A1] rounded-full text-sm font-medium"
+                      >
+                        {domain}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDomain(domain)}
+                          className="hover:text-red-500 transition-colors"
+                          aria-label={`Remove ${domain}`}
+                        >
+                          <X size={14} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
 
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-[#3C4043]">Live RSS URL Preview</label>

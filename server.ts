@@ -268,14 +268,19 @@ const xmlParser = new XMLParser({
 async function runIngestion(): Promise<void> {
     console.log('🔄 Starting RSS ingestion...');
 
-    // 1. Read admin-defined search query from Firestore (fall back to default)
+    // 1. Read admin-defined search query and domain whitelist from Firestore (fall back to default)
     let searchQuery = DEFAULT_SEARCH_QUERY;
+    let domainWhitelist: string[] = [];
     try {
         const configDoc = await db.collection('System_Config').doc('intel_feed_config').get();
         if (configDoc.exists) {
             const saved = configDoc.data()?.searchQuery;
             if (typeof saved === 'string' && saved.trim()) {
                 searchQuery = saved.trim();
+            }
+            const savedWhitelist = configDoc.data()?.domainWhitelist;
+            if (Array.isArray(savedWhitelist)) {
+                domainWhitelist = savedWhitelist.filter((d: unknown) => typeof d === 'string' && d.trim());
             }
         }
     } catch (e: any) {
@@ -318,7 +323,20 @@ async function runIngestion(): Promise<void> {
     }
     console.log(`📰 Found ${items.length} RSS articles.`);
 
-    // 4. Load doc titles for enrichment context (non-fatal)
+    // 4. Filter by domain whitelist (if configured)
+    const filteredItems = domainWhitelist.length === 0 ? items : items.filter(item => {
+        try {
+            const hostname = new URL(item.url).hostname.toLowerCase();
+            return domainWhitelist.some(d => hostname === d || hostname.endsWith(`.${d}`));
+        } catch {
+            return false;
+        }
+    });
+    if (domainWhitelist.length > 0) {
+        console.log(`🔍 After domain whitelist filter: ${filteredItems.length}/${items.length} articles kept (allowed: ${domainWhitelist.join(', ')}).`);
+    }
+
+    // 5. Load doc titles for enrichment context (non-fatal)
     let docContext: { id: string; title: string }[] = [];
     try {
         const docsSnap = await db.collection('Next26_Knowledge').get();
@@ -327,8 +345,8 @@ async function runIngestion(): Promise<void> {
         console.warn('⚠️  Could not read Next26_Knowledge for context:', e.message);
     }
 
-    // 5. Process each article
-    for (const item of items.slice(0, 10)) {
+    // 6. Process each article
+    for (const item of filteredItems.slice(0, 10)) {
         const urlHash = createHash('md5').update(item.url).digest('hex');
 
         // Deduplication check
