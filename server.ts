@@ -111,28 +111,6 @@ function getCacheKey(prompt: string): string {
 const MAX_CHARS_PER_CHUNK = 1500;
 const MAX_CONTEXT_CHARS = 7500;
 
-// --- Gemini Context Cache ---
-// Populated at startup from System_Config/gemini_cache (written by syncDocsWorker).
-// When set, every RAG call passes the cache name to Gemini so the pre-processed
-// knowledge corpus tokens are billed at the cached-token rate (~75% cheaper).
-let geminiCacheName: string | null = null;
-
-async function loadGeminiCacheName(): Promise<void> {
-    try {
-        const cacheDoc = await db.collection('System_Config').doc('gemini_cache').get();
-        if (cacheDoc.exists) {
-            const name = cacheDoc.data()?.cacheName;
-            if (typeof name === 'string' && name) {
-                geminiCacheName = name;
-                console.log(`✅ Gemini Context Cache loaded: ${geminiCacheName}`);
-            }
-        } else {
-            console.log('ℹ️  No Gemini Context Cache found in System_Config. Run syncDocsWorker to create one.');
-        }
-    } catch (e: any) {
-        console.warn('⚠️  Could not load Gemini Context Cache name:', e.message);
-    }
-}
 
 // EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
 // src/lib/embeddingConfig.ts — single source of truth shared with
@@ -181,9 +159,6 @@ const atosGoNextFlow = ai.defineFlow(
             // When a Context Cache is available, pass it so Gemini bills the
             // knowledge-corpus tokens at the cached-token rate (~75% cheaper).
             const ragConfig: Record<string, unknown> = { temperature: 0.3 };
-            if (geminiCacheName) {
-                ragConfig.cachedContent = geminiCacheName;
-            }
             const llmResponse = await ai.generate({
                 model: 'googleai/gemini-2.5-flash',
                 prompt: `
@@ -1653,11 +1628,6 @@ async function startServer() {
 
     app.listen(Number(PORT), '0.0.0.0', () => {
         console.log(`🚀 Engine running on port ${PORT}`);
-
-        // Load the Gemini Context Cache name from Firestore so RAG calls can use it.
-        loadGeminiCacheName().catch((err: unknown) =>
-            console.error('❌ Failed to load Gemini Context Cache at startup:', err instanceof Error ? err.message : err)
-        );
 
         // Schedule hourly RSS news ingestion.
         // Run immediately on startup so the feed is populated right away.
