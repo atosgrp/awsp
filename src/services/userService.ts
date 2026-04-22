@@ -23,12 +23,10 @@ import {
 } from '../lib/firebase';
 import { OperationType, handleFirestoreError } from '../lib/firestoreError';
 
-const ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
-
 /**
  * Returns the currently authenticated Firebase user as a minimal User object.
- * Role is derived from the bootstrap admin list as a client-side fallback only;
- * the authoritative role always lives in the Firestore `users` document.
+ * The authoritative role always lives in the Firestore `users` document / JWT claims
+ * managed by AuthContext; this helper defaults to 'user' as a safe fallback.
  */
 export function getCurrentUser(): User | null {
   const firebaseUser = auth.currentUser;
@@ -36,7 +34,7 @@ export function getCurrentUser(): User | null {
   return {
     id: firebaseUser.uid,
     email: firebaseUser.email,
-    role: ADMIN_EMAILS.includes(firebaseUser.email) ? 'admin' : 'user',
+    role: 'user',
     lastActive: Date.now(),
   };
 }

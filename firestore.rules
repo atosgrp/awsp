@@ -3,12 +3,12 @@
 // ===============================================================
 //
 // Collection: users
-// Document ID: {email} (admin-created, invited users) or {uid} (legacy)
+// Document ID: {uid} (Firebase Auth UID)
 // Fields:
 //   - email: string (required)
 //   - role: string (required, enum: ['admin', 'user'])
 //   - status: string (enum: ['invited', 'active'])
-//   - uid: string | null (null until first login)
+//   - uid: string
 //   - createdAt: number (required)
 //   - lastActive: number | null
 //   - authorizedBy: string (admin email who created the record)
@@ -28,41 +28,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // isVerifiedUser — primary check uses the `verified` custom JWT claim set
-    // by the server-side /api/auth/provision-user endpoint (Admin SDK, no
-    // token-propagation race).
-    //
-    // Migration fallback: also accepts sessions established before the custom-
-    // claim deploy by checking whether a user document exists keyed by either
-    // the Firebase Auth UID (legacy bootstrap admins) or the user's email
-    // (admin-invited users created via /api/auth/add-user).  Remove the
-    // exists() branches once all active users have re-authenticated at least
-    // once after the deploy.
+    // isVerifiedUser — checks the `verified` custom JWT claim set by the
+    // server-side /api/auth/provision-user endpoint via the Admin SDK.
     function isVerifiedUser() {
-      return isAuthenticated() && (
-        isBootstrapAdmin() ||
-        request.auth.token.verified == true ||
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-        exists(/databases/$(database)/documents/users/$(request.auth.token.email))
-      );
+      return isAuthenticated() && request.auth.token.verified == true;
     }
 
-    function isBootstrapAdmin() {
-      return isAuthenticated() && request.auth.token.email_verified == true && (
-        request.auth.token.email == "rob.duffy@atos.net" ||
-        request.auth.token.email == "rob.duffy@eviden.com"
-      );
-    }
-
-    // isAdmin — primary check uses the `role` custom JWT claim.
-    //
-    // Migration fallback: for sessions that predate the custom-claim deploy,
-    // fall back to a Firestore get() to read the role from the document.
-    // Remove the get() branch once all active users have re-authenticated.
+    // isAdmin — checks the `role` custom JWT claim set by the server-side
+    // /api/auth/provision-user endpoint via the Admin SDK.
     function isAdmin() {
-      return isBootstrapAdmin() ||
-        request.auth.token.role == 'admin' ||
-        (isVerifiedUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      return isAuthenticated() && request.auth.token.role == 'admin';
     }
 
     // ===============================================================

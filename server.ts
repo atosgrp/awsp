@@ -95,10 +95,6 @@ try {
     throw error;
 }
 
-// Bootstrap admins always have the admin role regardless of Firestore.
-// Must match the list in userService.ts and firestore.rules (isBootstrapAdmin).
-const BOOTSTRAP_ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
-
 // --- In-memory response cache (keyed by prompt hash, 5-minute TTL) ---
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const responseCache = new Map<string, { text: string; expiresAt: number }>();
@@ -1154,131 +1150,95 @@ async function startServer() {
         const { uid, email: rawEmail, name: displayName, picture: photoURL } = req.user;
         // Normalise to lowercase so the whitelist query always matches the
         // email-keyed Firestore document regardless of how Google capitalises
-        // the address in the JWT (e.g. "Rob@robduffy.com" vs "rob@robduffy.com").
+        // the address in the JWT.
         const email = (rawEmail ?? '').toLowerCase();
 
-        const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((email ?? '').toLowerCase());
-
-        let resolvedRole: 'admin' | 'user' = isBootstrapAdmin ? 'admin' : 'user';
+        let resolvedRole: 'admin' | 'user' = 'user';
         const now = Date.now();
         let persistedData: Record<string, unknown>;
         let docId: string;
 
-        if (isBootstrapAdmin) {
-            // Bootstrap admins always have access; manage their users doc by uid
-            // for backward compatibility with existing sessions.
-            const userDocRef = db.collection('users').doc(uid);
-            try {
-                const userDoc = await userDocRef.get();
-                if (!userDoc.exists) {
-                    console.log(`[provision-user] Creating bootstrap admin document for ${email}`);
-                    const newUser = {
-                        email,
-                        role: 'admin' as const,
-                        uid,
-                        status: 'active',
-                        displayName: displayName ?? '',
-                        photoURL: photoURL ?? '',
-                        createdAt: now,
-                        lastActive: now,
-                    };
-                    await userDocRef.set(newUser);
-                    persistedData = newUser;
+        // 1. Check users collection for an authorised record using the Admin SDK.
+        let usersSnap;
+        try {
+            usersSnap = await db.collection('users')
+                .where('email', '==', email)
+                .limit(1)
+                .get();
+        } catch (err: any) {
+            console.error('[provision-user] users lookup failed:', err.message);
+            return res.status(500).json({ error: 'Could not verify authorization. Please try again.' });
+        }
+
+        if (usersSnap.empty) {
+            console.warn(`[provision-user] ${email} not found in users collection`);
+            // Log the unauthorized attempt
+            db.collection('Audit_Logs').add({
+                action: 'unauthorized_access_attempt',
+                targetEmail: email,
+                timestamp: now,
+                ip: req.ip ?? 'unknown',
+            }).catch((err) => console.error('[provision-user] Failed to log unauthorized attempt:', err));
+            return res.status(403).json({
+                error: 'UNAUTHORIZED: Access Denied. Your account has not been authorized. Please contact an administrator.',
+            });
+        }
+
+        const existingData = usersSnap.docs[0].data();
+        resolvedRole = existingData?.role === 'admin' ? 'admin' : 'user';
+        const existingDocId = usersSnap.docs[0].id;
+
+        // 2. Update the user document and, if it is keyed by email (created
+        //    by /api/auth/add-user), migrate it atomically to a UID-keyed
+        //    document.  Every Firestore rule that guards user-specific data
+        //    compares the document ID or field values against
+        //    request.auth.uid, so the document MUST be keyed by UID for
+        //    bingo boards, leads, team pins, and live subscriptions to work.
+        const isEmailKeyed = existingDocId !== uid;
+        try {
+            const updatedFields = {
+                uid,
+                status: 'active',
+                lastActive: now,
+                displayName: displayName ?? existingData.displayName ?? '',
+                photoURL: photoURL ?? existingData.photoURL ?? '',
+            };
+            persistedData = { ...existingData, ...updatedFields };
+
+            if (isEmailKeyed) {
+                // Atomically create the UID-keyed document and delete the
+                // old email-keyed document so no login window sees both.
+                // Guard against a concurrent migration that already created
+                // the UID document: if it exists, just merge the latest
+                // profile fields and clean up the orphaned email-keyed doc.
+                const uidDocRef = db.collection('users').doc(uid);
+                const uidDocSnap = await uidDocRef.get();
+                if (uidDocSnap.exists) {
+                    // UID document was already created by a concurrent login.
+                    // Merge the full persisted data to ensure no fields are lost.
+                    await uidDocRef.set(persistedData, { merge: true });
+                    await usersSnap.docs[0].ref.delete();
                 } else {
-                    await userDocRef.set({ uid, status: 'active', lastActive: now }, { merge: true });
-                    persistedData = { ...userDoc.data(), uid, status: 'active', lastActive: now };
-                    if (persistedData.role === 'admin' || persistedData.role === 'user') {
-                        resolvedRole = persistedData.role as 'admin' | 'user';
-                    }
+                    const batch = db.batch();
+                    batch.set(uidDocRef, persistedData);
+                    batch.delete(usersSnap.docs[0].ref);
+                    await batch.commit();
                 }
-            } catch (err: any) {
-                console.error('[provision-user] bootstrap admin document write failed:', err.message);
-                return res.status(500).json({ error: 'Could not create user profile. Please try again.' });
-            }
-            docId = uid;
-        } else {
-            // 1. Check users collection for an authorised record using the Admin SDK.
-            let usersSnap;
-            try {
-                usersSnap = await db.collection('users')
-                    .where('email', '==', email)
-                    .limit(1)
-                    .get();
-            } catch (err: any) {
-                console.error('[provision-user] users lookup failed:', err.message);
-                return res.status(500).json({ error: 'Could not verify authorization. Please try again.' });
+                docId = uid;
+                console.log(`[provision-user] Migrated email-keyed user document to UID key for ${email}`);
+            } else {
+                await usersSnap.docs[0].ref.set(updatedFields, { merge: true });
+                docId = existingDocId;
             }
 
-            if (usersSnap.empty) {
-                console.warn(`[provision-user] ${email} not found in users collection`);
-                // Log the unauthorized attempt
-                db.collection('Audit_Logs').add({
-                    action: 'unauthorized_access_attempt',
-                    targetEmail: email,
-                    timestamp: now,
-                    ip: req.ip ?? 'unknown',
-                }).catch((err) => console.error('[provision-user] Failed to log unauthorized attempt:', err));
-                return res.status(403).json({
-                    error: 'UNAUTHORIZED: Access Denied. Your account has not been authorized. Please contact an administrator.',
-                });
+            // Honour any role already stored in the document (an admin may
+            // have promoted or demoted this user since their last login).
+            if (persistedData.role === 'admin' || persistedData.role === 'user') {
+                resolvedRole = persistedData.role as 'admin' | 'user';
             }
-
-            const existingData = usersSnap.docs[0].data();
-            resolvedRole = existingData?.role === 'admin' ? 'admin' : 'user';
-            const existingDocId = usersSnap.docs[0].id;
-
-            // 2. Update the user document and, if it is keyed by email (created
-            //    by /api/auth/add-user), migrate it atomically to a UID-keyed
-            //    document.  Every Firestore rule that guards user-specific data
-            //    compares the document ID or field values against
-            //    request.auth.uid, so the document MUST be keyed by UID for
-            //    bingo boards, leads, team pins, and live subscriptions to work.
-            const isEmailKeyed = existingDocId !== uid;
-            try {
-                const updatedFields = {
-                    uid,
-                    status: 'active',
-                    lastActive: now,
-                    displayName: displayName ?? existingData.displayName ?? '',
-                    photoURL: photoURL ?? existingData.photoURL ?? '',
-                };
-                persistedData = { ...existingData, ...updatedFields };
-
-                if (isEmailKeyed) {
-                    // Atomically create the UID-keyed document and delete the
-                    // old email-keyed document so no login window sees both.
-                    // Guard against a concurrent migration that already created
-                    // the UID document: if it exists, just merge the latest
-                    // profile fields and clean up the orphaned email-keyed doc.
-                    const uidDocRef = db.collection('users').doc(uid);
-                    const uidDocSnap = await uidDocRef.get();
-                    if (uidDocSnap.exists) {
-                        // UID document was already created by a concurrent login.
-                        // Merge the full persisted data to ensure no fields are lost.
-                        await uidDocRef.set(persistedData, { merge: true });
-                        await usersSnap.docs[0].ref.delete();
-                    } else {
-                        const batch = db.batch();
-                        batch.set(uidDocRef, persistedData);
-                        batch.delete(usersSnap.docs[0].ref);
-                        await batch.commit();
-                    }
-                    docId = uid;
-                    console.log(`[provision-user] Migrated email-keyed user document to UID key for ${email}`);
-                } else {
-                    await usersSnap.docs[0].ref.set(updatedFields, { merge: true });
-                    docId = existingDocId;
-                }
-
-                // Honour any role already stored in the document (an admin may
-                // have promoted or demoted this user since their last login).
-                if (persistedData.role === 'admin' || persistedData.role === 'user') {
-                    resolvedRole = persistedData.role as 'admin' | 'user';
-                }
-            } catch (err: any) {
-                console.error('[provision-user] users document update failed:', err.message);
-                return res.status(500).json({ error: 'Could not update user profile. Please try again.' });
-            }
+        } catch (err: any) {
+            console.error('[provision-user] users document update failed:', err.message);
+            return res.status(500).json({ error: 'Could not update user profile. Please try again.' });
         }
 
         // 3. Set custom JWT claims so Firestore rules can do pure token checks
@@ -1292,7 +1252,6 @@ async function startServer() {
         }
 
         // 4. Return the full user profile to the client.
-        // id is always the Firebase Auth UID after the migration above.
         res.json({
             id: docId,
             email,
@@ -1324,18 +1283,8 @@ async function startServer() {
     //     On failure, roll back the Auth account that was just created.
     // -----------------------------------------------------------------------
     app.post('/api/auth/add-user', limiter, authenticate, async (req: any, res) => {
-        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
-        const callerHasAdminClaim = req.user.role === 'admin';
-
-        if (!callerIsBootstrapAdmin && !callerHasAdminClaim) {
-            try {
-                const callerDoc = await db.collection('users').doc((req.user.email ?? '').toLowerCase()).get();
-                if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') {
-                    return res.status(403).json({ error: 'Admin access required' });
-                }
-            } catch {
-                return res.status(403).json({ error: 'Could not verify admin role' });
-            }
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Admin access required' });
         }
 
         const { email, role, firstName, lastName, preferredName } = req.body;
@@ -1428,21 +1377,8 @@ async function startServer() {
     // will pick up the updated claim on the target user's next token refresh.
     // -----------------------------------------------------------------------
     app.post('/api/auth/set-user-role', limiter, authenticate, async (req: any, res) => {
-        // Verify that the caller is an admin.  Check the custom claim first
-        // (fast path); fall back to Firestore for sessions established before
-        // the custom-claim migration.
-        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
-        const callerHasAdminClaim = req.user.role === 'admin';
-
-        if (!callerIsBootstrapAdmin && !callerHasAdminClaim) {
-            try {
-                const callerDoc = await db.collection('users').doc(req.user.uid).get();
-                if (!callerDoc.exists || callerDoc.data()?.role !== 'admin') {
-                    return res.status(403).json({ error: 'Admin access required' });
-                }
-            } catch {
-                return res.status(403).json({ error: 'Could not verify admin role' });
-            }
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Admin access required' });
         }
 
         const { userId, role } = req.body;
@@ -1456,9 +1392,8 @@ async function startServer() {
             await db.collection('users').doc(userId).set({ role }, { merge: true });
 
             // Update custom claims on the target user's Firebase Auth account.
-            // userId may be an email (for users created in the new flow) or a
-            // Firebase Auth uid (for legacy/bootstrap users).  Read the uid from
-            // the document — claims can only be set using the Firebase Auth uid.
+            // Read the uid from the document — claims can only be set using the
+            // Firebase Auth uid.
             const targetDoc = await db.collection('users').doc(userId).get();
             const firebaseUid = targetDoc.data()?.uid;
             if (firebaseUid) {
@@ -1477,15 +1412,8 @@ async function startServer() {
     // Admin-only: trigger an immediate ingestion run.
     // Runs the ingestion logic inline and returns once it completes (or fails).
     app.post('/api/internal/trigger-ingest', authenticate, limiter, async (req: any, res) => {
-        try {
-            // Check that the caller is an admin
-            const userDoc = await db.collection('users').doc(req.user.uid).get();
-            const role = userDoc.exists ? userDoc.data()?.role : null;
-            if (role !== 'admin') {
-                return res.status(403).json({ error: 'Admin access required' });
-            }
-        } catch {
-            return res.status(403).json({ error: 'Could not verify admin role' });
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Admin access required' });
         }
 
         // Respond immediately so the client is not left waiting
@@ -1505,18 +1433,8 @@ async function startServer() {
      * Returns immediately and runs generation in the background.
      */
     app.post('/api/audio-brief/generate', authenticate, limiter, async (req: any, res) => {
-        // Verify admin role
-        const callerIsBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes((req.user.email ?? '').toLowerCase());
-        if (!callerIsBootstrapAdmin) {
-            try {
-                const userDoc = await db.collection('users').doc(req.user.uid).get();
-                const role = userDoc.exists ? userDoc.data()?.role : null;
-                if (role !== 'admin') {
-                    return res.status(403).json({ error: 'Admin access required' });
-                }
-            } catch {
-                return res.status(403).json({ error: 'Could not verify admin role' });
-            }
+        if (req.user.role !== 'admin') {
+            return res.status(403).json({ error: 'Admin access required' });
         }
 
         res.json({ status: 'started' });

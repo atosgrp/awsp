@@ -857,7 +857,6 @@ export default function AdminDashboard({ user }: { user: User }) {
                               value={user.role}
                               onChange={(e) => handleUpdateRole(user.id, e.target.value as 'admin' | 'user')}
                               className="text-xs border border-[#DADCE0] rounded-lg px-2 py-1 outline-none focus:ring-2 focus:ring-[#0066A1]"
-                              disabled={user.email === 'rob.duffy@atos.net' || user.email === 'rob.duffy@eviden.com'}
                             >
                               <option value="user">Make User</option>
                               <option value="admin">Make Admin</option>
@@ -866,7 +865,6 @@ export default function AdminDashboard({ user }: { user: User }) {
                               onClick={() => setUserToDelete(user)}
                               className="p-1.5 text-[#D93025] hover:bg-[#FCE8E6] rounded-full transition-colors"
                               title="Delete User"
-                              disabled={user.email === 'rob.duffy@atos.net' || user.email === 'rob.duffy@eviden.com'}
                             >
                               <Trash2 size={16} />
                             </button>

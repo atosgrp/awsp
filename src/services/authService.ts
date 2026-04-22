@@ -104,8 +104,8 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
     // new token (with verified: true and role claims) rather than the stale one.
     clearTokenCache();
   } catch (claimRefreshError: any) {
-    // Non-fatal: the user is already authenticated.  Firestore rules will fall
-    // back to the legacy exists() check during the migration window.
+    // Non-fatal: the user is already authenticated and the session will
+    // pick up the updated claims on the next automatic token refresh.
     console.warn(
       '[authService] Post-provision claim refresh failed (non-fatal):',
       claimRefreshError?.code ?? claimRefreshError,
@@ -117,8 +117,7 @@ export async function processAuthenticatedUser(firebaseUser: any): Promise<User>
   // between getIdToken(true) and the point at which Firestore security rules
   // honour the new custom claims (verified: true, role).  Without this wait,
   // the first Firestore request after sign-in (e.g. listing the demos
-  // collection) can arrive while the backend still enforces the old token,
-  // producing a permission-denied error for non-bootstrapped users.
+  // collection) can arrive while the backend still enforces the old token.
   await waitForTokenPropagation(firebaseUser.uid);
 
   return userData;
