@@ -77,9 +77,11 @@ function AppContent() {
     } catch (error: any) {
       console.error('Login error:', error);
       if (error.code === 'auth/popup-closed-by-user') {
-        toast.error('Login window blocked. Please enable popups for this site.', { duration: 5000 });
+        toast.error('Sign-in was cancelled. Please try again.', { duration: 5000 });
       } else if (error.code === 'auth/popup-blocked') {
         toast.error('Login popup was blocked by your browser. Please enable popups for this site.', { duration: 5000 });
+      } else if (error.code === 'auth/network-request-failed') {
+        toast.error('Unable to connect to the authentication server. Please check your internet connection and try again.', { duration: 5000 });
       } else if (
         // Catch raw Firebase internal error codes (e.g. auth/error-code:-47) that
         // are not meaningful to end users and suggest a transient backend issue.

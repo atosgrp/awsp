@@ -70,9 +70,14 @@ export async function initializeFirebase(): Promise<void> {
 
   const { firebaseConfig, firestoreDatabaseId } = await response.json();
 
-  if (!firebaseConfig?.apiKey || !firestoreDatabaseId) {
+  if (!firebaseConfig?.apiKey || !firebaseConfig?.authDomain || !firestoreDatabaseId) {
+    const missing = [
+      !firebaseConfig?.apiKey && 'VITE_FIREBASE_API_KEY',
+      !firebaseConfig?.authDomain && 'VITE_FIREBASE_AUTH_DOMAIN',
+      !firestoreDatabaseId && 'FIREBASE_DATABASE_ID',
+    ].filter(Boolean).join(', ');
     throw new Error(
-      'Invalid Firebase configuration received from /api/config. ' +
+      `Invalid Firebase configuration received from /api/config. Missing: ${missing}. ` +
       'Ensure VITE_FIREBASE_* and FIREBASE_DATABASE_ID are set in the Cloud Run environment.',
     );
   }
