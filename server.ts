@@ -280,7 +280,7 @@ async function runIngestion(): Promise<void> {
     }
 
     // 3. Parse RSS items using fast-xml-parser
-    const items: { title: string; url: string; pubDate: string }[] = [];
+    const items: { title: string; url: string; pubDate: string; sourceUrl: string }[] = [];
     try {
         const parsed = xmlParser.parse(rssXml);
         const rawItems: any[] = parsed?.rss?.channel?.item ?? [];
@@ -290,7 +290,10 @@ async function runIngestion(): Promise<void> {
             // Google News RSS puts the article URL in the <link> tag (text node after <guid>).
             const url = (entry.link ?? entry.guid?.['#text'] ?? '').trim();
             const pubDate = (entry.pubDate ?? '').trim();
-            if (title && url) items.push({ title, url, pubDate });
+            // <source url="https://publisher.com"> carries the actual publisher domain.
+            // fast-xml-parser exposes attributes with the '@_' prefix when ignoreAttributes is false.
+            const sourceUrl = (entry.source?.['@_url'] ?? '').trim();
+            if (title && url) items.push({ title, url, pubDate, sourceUrl });
         }
     } catch (e: any) {
         console.error('❌ RSS XML parsing error:', e.message);
@@ -298,12 +301,18 @@ async function runIngestion(): Promise<void> {
     }
     console.log(`📰 Found ${items.length} RSS articles.`);
 
-    // 4. Filter by domain whitelist (if configured)
+    // 4. Filter by domain whitelist (if configured).
+    // Google News RSS item URLs are Google redirect URLs (hostname = news.google.com), so
+    // the whitelist must be checked against the publisher domain from <source url="...">.
     const filteredItems = domainWhitelist.length === 0 ? items : items.filter(item => {
         try {
-            const hostname = new URL(item.url).hostname.toLowerCase();
-            return domainWhitelist.some(d => hostname === d || hostname.endsWith(`.${d}`));
+            if (!item.sourceUrl) return false;
+            const sourceHostname = new URL(item.sourceUrl).hostname.toLowerCase();
+            return domainWhitelist.some(d =>
+                sourceHostname === d || sourceHostname.endsWith(`.${d}`)
+            );
         } catch {
+            console.warn(`⚠️  Could not parse sourceUrl for whitelist check: "${item.sourceUrl}" (title: "${item.title}")`);
             return false;
         }
     });
