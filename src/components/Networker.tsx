@@ -534,17 +534,19 @@ function ScannerView({ onCancel, onCapture }: { onCancel: () => void, onCapture:
     setIsProcessing(true);
 
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const dataUrl = reader.result as string;
-        const base64data = dataUrl.split(',')[1];
-        const data = await geminiService.extractContactFromImage(base64data, file.type);
-        onCapture({ ...data, badgePhotoUrl: dataUrl });
-      };
-      reader.readAsDataURL(file);
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const base64data = dataUrl.split(',')[1];
+      const data = await geminiService.extractContactFromImage(base64data, file.type);
+      onCapture({ ...data, badgePhotoUrl: dataUrl });
     } catch (err) {
       console.error(err);
       setIsProcessing(false);
+      alert('Failed to extract contact details from the image. Please try again or enter details manually.');
     }
   };
 

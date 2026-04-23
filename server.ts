@@ -1065,6 +1065,46 @@ async function startServer() {
         }
     });
 
+    // Multimodal contact extraction endpoint — used by the badge/card scanner feature.
+    // Accepts { base64Image: string, mimeType: string } and returns a JSON object
+    // with fields: firstName, lastName, title, company, email, phone.
+    app.post('/api/extract-contact', limiter, authenticate, async (req, res) => {
+        const { base64Image, mimeType } = req.body;
+        if (!base64Image || !mimeType) {
+            return res.status(400).json({ error: 'base64Image and mimeType are required' });
+        }
+
+        try {
+            const prompt =
+                `Extract the contact information from this business card or badge. ` +
+                `Return a JSON object with exactly these fields: ` +
+                `"firstName", "lastName", "title", "company", "email", "phone". ` +
+                `Use an empty string for any field that cannot be determined. ` +
+                `Return only valid JSON, no markdown fences.`;
+
+            const result = await genkitAI.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [
+                            { inlineData: { mimeType, data: base64Image } },
+                            { text: prompt },
+                        ],
+                    },
+                ],
+            });
+
+            const text = result.text || '';
+            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+            const parsed = JSON.parse(cleaned);
+            res.json(parsed);
+        } catch (error: any) {
+            console.error('❌ /api/extract-contact error:', error.message);
+            res.status(500).json({ error: error.message || 'Contact extraction failed' });
+        }
+    });
+
     // Multimodal audio transcription endpoint — used by the voice note feature.
     // Accepts { base64Audio: string, mimeType: string } and returns { text: string }.
     app.post('/api/transcribe-audio', authenticate, limiter, async (req, res) => {

@@ -37,12 +37,22 @@ export const geminiService = {
 
   async extractContactFromImage(base64Image: string, mimeType: string): Promise<Record<string, unknown>> {
     try {
-      const prompt =
-        `Extract the contact information from this business card or badge. ` +
-        `Return JSON with firstName, lastName, title, company, email, phone. ` +
-        `Image data (base64): ${base64Image.substring(0, 100)}... [truncated]`;
-      const text = await callAI(prompt, false, /* expectJson */ true);
-      return parseAIJson<Record<string, unknown>>(text);
+      const token = await getIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const response = await fetch('/api/extract-contact', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ base64Image, mimeType }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+        throw new Error(errorData.error || 'Contact extraction failed');
+      }
+
+      return await response.json();
     } catch (error) {
       console.error('extractContactFromImage error:', error);
       return {};
