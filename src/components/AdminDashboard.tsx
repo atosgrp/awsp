@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink } from 'lucide-react';
-import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
+import { Demo, CodeSample, DemoLink, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
 import { getAllUsers, updateUserRole, deleteUser, addUser } from '../services/userService';
 import { geminiService } from '../services/geminiService';
@@ -462,6 +462,9 @@ export default function AdminDashboard({ user }: { user: User }) {
         closingRemarks: parsedDemo.closingRemarks || '',
         importanceAndInnovation: parsedDemo.importanceAndInnovation || '',
         codeSamples: parsedDemo.codeSamples?.map(c => ({...c, id: crypto.randomUUID()})) || [],
+        demoVideoLinks: [],
+        presentationLinks: [],
+        caseStudyLinks: [],
         createdAt: Date.now()
       };
 
@@ -1711,6 +1714,9 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
         introImages: introImages,
         demoUrl: '',
         codeSamples: [],
+        demoVideoLinks: [],
+        presentationLinks: [],
+        caseStudyLinks: [],
         createdAt: Date.now()
       };
 
@@ -1981,6 +1987,131 @@ function MarkdownTextarea({ value, onChange, placeholder, label, height = 'h-32'
   );
 }
 
+interface AdditionalLinksSectionProps {
+  demoVideoLinks: DemoLink[];
+  presentationLinks: DemoLink[];
+  caseStudyLinks: DemoLink[];
+  onAdd: (field: 'demoVideoLinks' | 'presentationLinks' | 'caseStudyLinks', label: string, url: string) => void;
+  onRemove: (field: 'demoVideoLinks' | 'presentationLinks' | 'caseStudyLinks', id: string) => void;
+}
+
+function LinkSubsection({
+  title,
+  icon,
+  field,
+  links,
+  onAdd,
+  onRemove,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  field: 'demoVideoLinks' | 'presentationLinks' | 'caseStudyLinks';
+  links: DemoLink[];
+  onAdd: AdditionalLinksSectionProps['onAdd'];
+  onRemove: AdditionalLinksSectionProps['onRemove'];
+}) {
+  const [newLabel, setNewLabel] = React.useState('');
+  const [newUrl, setNewUrl] = React.useState('');
+
+  const handleAdd = () => {
+    if (!newLabel.trim() || !newUrl.trim()) return;
+    onAdd(field, newLabel.trim(), newUrl.trim());
+    setNewLabel('');
+    setNewUrl('');
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-sm font-semibold text-[#3C4043]">
+        {icon}
+        <span>{title}</span>
+      </div>
+      {links.length > 0 && (
+        <div className="space-y-2">
+          {links.map((link) => (
+            <div key={link.id} className="flex items-center gap-2 bg-[#F8F9FA] border border-[#DADCE0] rounded-lg px-3 py-2">
+              <ExternalLink size={14} className="text-[#1A73E8] shrink-0" />
+              <span className="text-sm font-medium text-[#202124] truncate flex-1">{link.label}</span>
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-[#1A73E8] truncate max-w-[200px] hover:underline"
+              >
+                {link.url}
+              </a>
+              <button
+                onClick={() => onRemove(field, link.id)}
+                className="p-1 text-[#D93025] hover:bg-[#FCE8E6] rounded transition-colors shrink-0"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={newLabel}
+          onChange={(e) => setNewLabel(e.target.value)}
+          className="flex-1 px-3 py-2 border border-[#DADCE0] rounded-lg outline-none text-sm focus:ring-2 focus:ring-[#1A73E8] focus:border-transparent"
+          placeholder="Label (e.g. Demo Recording)"
+        />
+        <input
+          type="url"
+          value={newUrl}
+          onChange={(e) => setNewUrl(e.target.value)}
+          className="flex-1 px-3 py-2 border border-[#DADCE0] rounded-lg outline-none text-sm focus:ring-2 focus:ring-[#1A73E8] focus:border-transparent"
+          placeholder="https://..."
+          onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
+        />
+        <button
+          onClick={handleAdd}
+          className="px-3 py-2 bg-[#1A73E8] text-white rounded-lg hover:bg-[#1765CC] transition-colors"
+        >
+          <Plus size={16} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AdditionalLinksSection({ demoVideoLinks, presentationLinks, caseStudyLinks, onAdd, onRemove }: AdditionalLinksSectionProps) {
+  return (
+    <section className="space-y-6">
+      <div className="flex items-center gap-2 text-[#1A73E8] font-medium mb-2">
+        <ExternalLink size={20} />
+        <h3>Additional Links</h3>
+      </div>
+      <LinkSubsection
+        title="Demo Videos"
+        icon={<Video size={16} className="text-[#EA4335]" />}
+        field="demoVideoLinks"
+        links={demoVideoLinks}
+        onAdd={onAdd}
+        onRemove={onRemove}
+      />
+      <LinkSubsection
+        title="Presentations"
+        icon={<FileText size={16} className="text-[#FBBC05]" />}
+        field="presentationLinks"
+        links={presentationLinks}
+        onAdd={onAdd}
+        onRemove={onRemove}
+      />
+      <LinkSubsection
+        title="Customer Case Studies"
+        icon={<BookOpen size={16} className="text-[#34A853]" />}
+        field="caseStudyLinks"
+        links={caseStudyLinks}
+        onAdd={onAdd}
+        onRemove={onRemove}
+      />
+    </section>
+  );
+}
+
 function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
   const [formData, setFormData] = useState<Partial<Demo>>(
     demo || {
@@ -1997,6 +2128,9 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
       importanceAndInnovation: '',
       category: 'Cloud Infrastructure',
       codeSamples: [],
+      demoVideoLinks: [],
+      presentationLinks: [],
+      caseStudyLinks: [],
       createdAt: Date.now(),
     }
   );
@@ -2092,6 +2226,16 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
       ...formData,
       codeSamples: formData.codeSamples?.filter((s) => s.id !== id),
     });
+  };
+
+  const addLink = (field: 'demoVideoLinks' | 'presentationLinks' | 'caseStudyLinks', label: string, url: string) => {
+    if (!label || !url) return;
+    const link: DemoLink = { id: Math.random().toString(36).substr(2, 9), label, url };
+    setFormData({ ...formData, [field]: [...(formData[field] || []), link] });
+  };
+
+  const removeLink = (field: 'demoVideoLinks' | 'presentationLinks' | 'caseStudyLinks', id: string) => {
+    setFormData({ ...formData, [field]: formData[field]?.filter((l) => l.id !== id) });
   };
 
   const handleSave = () => {
@@ -2401,6 +2545,15 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
               </div>
             </div>
           </section>
+
+          {/* Additional Links */}
+          <AdditionalLinksSection
+            demoVideoLinks={formData.demoVideoLinks || []}
+            presentationLinks={formData.presentationLinks || []}
+            caseStudyLinks={formData.caseStudyLinks || []}
+            onAdd={addLink}
+            onRemove={removeLink}
+          />
         </div>
 
         <div className="px-8 py-6 border-t border-[#DADCE0] bg-[#F8F9FA] flex justify-end gap-4 sticky bottom-0">

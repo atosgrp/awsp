@@ -14,7 +14,10 @@ import {
   Monitor,
   Sparkles,
   X,
-  Share2
+  Share2,
+  Video,
+  BookOpen,
+  Link2
 } from 'lucide-react';
 import { Demo, CodeSample } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
@@ -152,7 +155,7 @@ export default function DemoView() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [demo, setDemo] = useState<Demo | null>(null);
-  const [activeTab, setActiveTab] = useState<'value-prop' | 'innovation' | 'instructions' | 'intro' | 'script' | 'architecture' | 'code' | 'wrapup'>('value-prop');
+  const [activeTab, setActiveTab] = useState<'value-prop' | 'innovation' | 'instructions' | 'intro' | 'script' | 'architecture' | 'code' | 'wrapup' | 'resources'>('value-prop');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showLaunchModal, setShowLaunchModal] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -324,6 +327,12 @@ export default function DemoView() {
               onClick={() => setActiveTab('wrapup')}
               icon={<Check size={18} />}
               label="Wrap-up"
+            />
+            <TabButton
+              active={activeTab === 'resources'}
+              onClick={() => setActiveTab('resources')}
+              icon={<Link2 size={18} />}
+              label="Resources"
             />
           </div>
 
@@ -517,6 +526,94 @@ export default function DemoView() {
                       <Markdown>{demo.closingRemarks}</Markdown>
                     </div>
                   </div>
+                </motion.div>
+              )}
+
+              {activeTab === 'resources' && (
+                <motion.div
+                  key="resources"
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -20 }}
+                  className="max-w-3xl mx-auto space-y-8"
+                >
+                  {(!demo.demoVideoLinks?.length && !demo.presentationLinks?.length && !demo.caseStudyLinks?.length) ? (
+                    <div className="text-center py-20">
+                      <Link2 size={48} className="text-[#DADCE0] mx-auto mb-4" />
+                      <p className="text-[#5F6368]">No additional resources have been added for this demo.</p>
+                    </div>
+                  ) : (
+                    <>
+                      {demo.demoVideoLinks && demo.demoVideoLinks.length > 0 && (
+                        <section className="space-y-4">
+                          <div className="flex items-center gap-2 text-[#EA4335] font-medium">
+                            <Video size={20} />
+                            <h3 className="text-lg">Demo Videos</h3>
+                          </div>
+                          <div className="space-y-3">
+                            {demo.demoVideoLinks.map((link) => (
+                              <a
+                                key={link.id}
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-3 p-4 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl hover:bg-[#FEF0EE] hover:border-[#EA4335] transition-all group"
+                              >
+                                <ExternalLink size={18} className="text-[#EA4335] shrink-0" />
+                                <span className="font-medium text-[#202124] group-hover:text-[#EA4335] transition-colors">{link.label}</span>
+                              </a>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {demo.presentationLinks && demo.presentationLinks.length > 0 && (
+                        <section className="space-y-4">
+                          <div className="flex items-center gap-2 text-[#FBBC05] font-medium">
+                            <FileText size={20} />
+                            <h3 className="text-lg">Presentations</h3>
+                          </div>
+                          <div className="space-y-3">
+                            {demo.presentationLinks.map((link) => (
+                              <a
+                                key={link.id}
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-3 p-4 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl hover:bg-[#FFFBEA] hover:border-[#FBBC05] transition-all group"
+                              >
+                                <ExternalLink size={18} className="text-[#FBBC05] shrink-0" />
+                                <span className="font-medium text-[#202124] group-hover:text-[#B8860B] transition-colors">{link.label}</span>
+                              </a>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+
+                      {demo.caseStudyLinks && demo.caseStudyLinks.length > 0 && (
+                        <section className="space-y-4">
+                          <div className="flex items-center gap-2 text-[#34A853] font-medium">
+                            <BookOpen size={20} />
+                            <h3 className="text-lg">Customer Case Studies</h3>
+                          </div>
+                          <div className="space-y-3">
+                            {demo.caseStudyLinks.map((link) => (
+                              <a
+                                key={link.id}
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-3 p-4 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl hover:bg-[#E6F4EA] hover:border-[#34A853] transition-all group"
+                              >
+                                <ExternalLink size={18} className="text-[#34A853] shrink-0" />
+                                <span className="font-medium text-[#202124] group-hover:text-[#34A853] transition-colors">{link.label}</span>
+                              </a>
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
