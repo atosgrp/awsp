@@ -8,7 +8,7 @@
  * Next26_Knowledge collection changes.
  *
  * Usage:
- *   GOOGLE_GENAI_API_KEY=xxx FIREBASE_PROJECT_ID=xxx \
+ *   FIREBASE_PROJECT_ID=xxx \
  *     npx tsx src/scripts/syncDocsWorker.ts
  */
 
@@ -77,17 +77,15 @@ if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
 const db = getFirestore(undefined, dbId);
 
 // ---------------------------------------------------------------------------
-// Gemini client
+// Gemini client — uses Vertex AI with Application Default Credentials (ADC).
+// No API key is required; on Cloud Run the service account is used automatically.
 // ---------------------------------------------------------------------------
 
-const GEMINI_API_KEY = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
-
-if (!GEMINI_API_KEY) {
-  console.error('❌ Missing Gemini API key. Set GOOGLE_GENAI_API_KEY (preferred) or GEMINI_API_KEY.');
-  process.exit(1);
-}
-
-const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+const ai = new GoogleGenAI({
+  vertexai: true,
+  project: 'supple-century-492713-e9',
+  location: 'us-central1',
+});
 
 // EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
 // src/lib/embeddingConfig.ts — single source of truth shared with server.ts.
@@ -234,8 +232,8 @@ async function runSync() {
     process.exit(0);
   } catch (error: any) {
     const message = error.message || String(error);
-    if (message.includes('API key expired')) {
-      console.error('CRITICAL: Gemini API key has expired. Please update it in the AI Studio Settings.');
+    if (message.includes('PERMISSION_DENIED') || message.includes('credentials')) {
+      console.error('CRITICAL: ADC credentials are missing or insufficient. Ensure the service account has the Vertex AI User role.');
     } else {
       console.error('Sync failed:', error);
     }
