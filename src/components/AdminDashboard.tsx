@@ -2230,7 +2230,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
 
   const addLink = (field: 'demoVideoLinks' | 'presentationLinks' | 'caseStudyLinks', label: string, url: string) => {
     if (!label || !url) return;
-    const link: DemoLink = { id: Math.random().toString(36).substr(2, 9), label, url };
+    const link: DemoLink = { id: crypto.randomUUID(), label, url };
     setFormData({ ...formData, [field]: [...(formData[field] || []), link] });
   };
 
