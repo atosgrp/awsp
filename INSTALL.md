@@ -171,7 +171,7 @@ Google Sign-In requires the OAuth consent screen to be configured.
 
 ### 4.6 Enable the Maps JavaScript API for the correct project
 
-1. Open [console.cloud.google.com/apis/library/maps-javascript-backend.googleapis.com](https://console.cloud.google.com/apis/library/maps-javascript-backend.googleapis.com)
+1. Open [console.cloud.google.com/apis/library/maps-backend.googleapis.com](https://console.cloud.google.com/apis/library/maps-backend.googleapis.com)
 2. Enable the API and ensure billing is active.
 
 ---

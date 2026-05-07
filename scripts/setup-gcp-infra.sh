@@ -218,9 +218,14 @@ if [[ -z "${FIREBASE_WEB_CONFIG_JSON}" ]]; then
   warn "FIREBASE_WEB_CONFIG secret not found or empty.  You must set VITE_FIREBASE_* env vars on the Cloud Run service manually."
   FIREBASE_ENV_ARGS=""
 else
+  # Write JSON to a temp file so Python reads it safely without any
+  # risk of shell injection from special characters in the JSON values.
+  _WEB_CFG_TMP="$(mktemp /tmp/firebase-web-cfg-XXXXXX.json)"
+  printf '%s' "${FIREBASE_WEB_CONFIG_JSON}" > "${_WEB_CFG_TMP}"
+
   # Parse individual fields from the JSON config object
   parse_web_cfg() {
-    python3 -c "import json,sys; d=json.loads('''${FIREBASE_WEB_CONFIG_JSON}'''); print(d.get('$1',''))"
+    python3 -c "import json,sys; d=json.load(open('${_WEB_CFG_TMP}')); print(d.get('$1',''))"
   }
   FIREBASE_ENV_ARGS="\
 VITE_FIREBASE_API_KEY=$(parse_web_cfg apiKey),\
@@ -229,6 +234,8 @@ VITE_FIREBASE_PROJECT_ID=$(parse_web_cfg projectId),\
 VITE_FIREBASE_STORAGE_BUCKET=$(parse_web_cfg storageBucket),\
 VITE_FIREBASE_MESSAGING_SENDER_ID=$(parse_web_cfg messagingSenderId),\
 VITE_FIREBASE_APP_ID=$(parse_web_cfg appId)"
+
+  rm -f "${_WEB_CFG_TMP}"
 fi
 
 # Build the frontend first (Vite embeds nothing secret — all config fetched at runtime via /api/config)
@@ -280,8 +287,8 @@ success "Firebase Hosting deployed."
 # ---------------------------------------------------------------------------
 step "10/10 — Installation complete!"
 
-HOSTING_URL="$(firebase hosting:channel:list --project "${PROJECT_ID}" --json 2>/dev/null \
-  | python3 -c "import json,sys; d=json.load(sys.stdin); print(next((c.get('url','') for c in d.get('result',{}).get('channels',[]) if c.get('channelId')=='live'),''))" 2>/dev/null || true)"
+# Derive the Firebase Hosting URL from the project ID (standard pattern)
+HOSTING_URL="https://${PROJECT_ID}.web.app"
 
 echo ""
 echo -e "${BOLD}🎉 Atos-Go-Next is live!${RESET}"
