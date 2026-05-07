@@ -55,39 +55,6 @@
               "language": { "type": "string" }
             }
           }
-        },
-        "demoVideoLinks": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "label": { "type": "string" },
-              "url": { "type": "string" }
-            }
-          }
-        },
-        "presentationLinks": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "label": { "type": "string" },
-              "url": { "type": "string" }
-            }
-          }
-        },
-        "caseStudyLinks": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "label": { "type": "string" },
-              "url": { "type": "string" }
-            }
-          }
         }
       },
       "required": ["title", "description", "category", "createdAt"]

@@ -12,9 +12,6 @@ export interface Demo {
   importanceAndInnovation: string;
   architectureMapUrl?: string;
   codeSamples: CodeSample[];
-  demoVideoLinks?: DemoLink[];
-  presentationLinks?: DemoLink[];
-  caseStudyLinks?: DemoLink[];
   category: string;
   createdAt: number;
 }
@@ -35,12 +32,6 @@ export interface CodeSample {
   label: string;
   code: string;
   language: string;
-}
-
-export interface DemoLink {
-  id: string;
-  label: string;
-  url: string;
 }
 
 export interface User {
