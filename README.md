@@ -195,7 +195,39 @@ PORT=3000
 
 ## ☁️ Deployment
 
-### Cloud Run (Backend)
+### Bootstrap a new Google Cloud project
+
+The fastest way to deploy Atos-Go-Next into a **blank Google Cloud project** is
+to use the included IaC installer:
+
+```bash
+# 1. Fill in your project details
+cp install.config.json.example install.config.json
+# edit install.config.json — set bootstrap_admin_email, gcp_project_id, etc.
+
+# 2. Run the one-shot setup script
+bash scripts/setup-gcp-infra.sh
+```
+
+The script handles every step: enabling APIs, creating the Firestore database,
+storing secrets, deploying rules, seeding demo data, and deploying to Cloud Run
+and Firebase Hosting.
+
+👉 **See [INSTALL.md](./INSTALL.md) for the complete step-by-step guide**,
+including prerequisites, what data is cleared vs. preserved, manual steps that
+cannot be automated, CI/CD wiring, and troubleshooting.
+
+> **Bootstrap admin** — the admin email is no longer hardcoded in the source
+> code.  Set `bootstrap_admin_email` in `install.config.json` (or the
+> `BOOTSTRAP_ADMIN_EMAIL` environment variable) to configure which Google
+> account receives the initial admin role.
+
+---
+
+### Manual / advanced deployment
+
+<details>
+<summary>Cloud Run (Backend) — manual commands</summary>
 
 The application uses a **multi-stage Docker build** for an optimized production image:
 
@@ -209,14 +241,16 @@ gcloud run deploy atos-go-next \
   --image gcr.io/YOUR_PROJECT_ID/atos-go-next \
   --platform managed \
   --port 8080 \
-  --region us-central1
+  --region us-central1 \
+  --set-env-vars="BOOTSTRAP_ADMIN_EMAIL=admin@your-domain.com"
 ```
 
-Deployment is automated via **GitHub Actions** using the `.github/workflows/deploy.yml` workflow on every push to `main`.
+Deployment is also automated via **GitHub Actions** using the `.github/workflows/deploy.yml` workflow on every push to `main`.
 
-### Firebase Hosting (Frontend)
+</details>
 
-The React dashboard is served via Firebase Hosting:
+<details>
+<summary>Firebase Hosting (Frontend) — manual commands</summary>
 
 ```bash
 # Build the frontend
@@ -225,6 +259,8 @@ npm run build
 # Deploy to Firebase
 firebase deploy --only hosting
 ```
+
+</details>
 
 ---
 

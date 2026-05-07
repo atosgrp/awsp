@@ -95,9 +95,12 @@ try {
     throw error;
 }
 
-// Bootstrap admins always have the admin role regardless of Firestore.
-// Must match the list in userService.ts and firestore.rules (isBootstrapAdmin).
-const BOOTSTRAP_ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
+// Bootstrap admin email is read from the BOOTSTRAP_ADMIN_EMAIL environment
+// variable set during deployment (see install.config.json / INSTALL.md).
+// No email addresses are hardcoded here — any new deployment sets its own
+// admin via install.config.json and scripts/setup-gcp-infra.sh.
+const bootstrapAdminEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL ?? '').toLowerCase().trim();
+const BOOTSTRAP_ADMIN_EMAILS: string[] = bootstrapAdminEmail ? [bootstrapAdminEmail] : [];
 
 // --- In-memory response cache (keyed by prompt hash, 5-minute TTL) ---
 const CACHE_TTL_MS = 5 * 60 * 1000;

@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 firebase-applet-config.json
+# Local install config contains project IDs and admin email — never commit
+install.config.json

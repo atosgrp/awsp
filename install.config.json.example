@@ -1,0 +1,17 @@
+{
+  "_comment": "Copy this file to install.config.json and fill in all values. Never commit install.config.json — it contains your project IDs and admin email.",
+
+  "bootstrap_admin_email": "admin@your-domain.com",
+
+  "gcp_project_id": "your-gcp-project-id",
+
+  "gcp_region": "us-central1",
+
+  "firebase_database_id": "atos-go-next-db",
+
+  "allowed_domain": "your-domain.com",
+
+  "cloud_run_service_name": "atos-go-next",
+
+  "github_repo": "your-org/your-repo-name"
+}

@@ -47,11 +47,16 @@ service cloud.firestore {
       );
     }
 
+    // isBootstrapAdmin — reads the admin email from System_Config/bootstrap so
+    // no email addresses are hardcoded in rules.  The document is seeded by
+    // scripts/seed-demo-data.ts during project bootstrap.  If the document does
+    // not yet exist (e.g. before the first seed run), this function returns false
+    // and access falls back to JWT claims / Firestore user-document checks.
     function isBootstrapAdmin() {
-      return isAuthenticated() && request.auth.token.email_verified == true && (
-        request.auth.token.email == "rob.duffy@atos.net" ||
-        request.auth.token.email == "rob.duffy@eviden.com"
-      );
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        exists(/databases/$(database)/documents/System_Config/bootstrap) &&
+        get(/databases/$(database)/documents/System_Config/bootstrap).data.adminEmail == request.auth.token.email;
     }
 
     // isAdmin — primary check uses the `role` custom JWT claim.

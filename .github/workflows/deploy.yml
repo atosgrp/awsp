@@ -29,14 +29,15 @@ jobs:
       - name: Deploy to Cloud Run (The Engine)
         uses: google-github-actions/deploy-cloudrun@v2
         with:
-          service: atos-go-next
-          region: us-west1
+          service: ${{ vars.CLOUD_RUN_SERVICE_NAME || 'atos-go-next' }}
+          region: ${{ vars.GCP_REGION || 'us-west1' }}
           source: .
           # ADDED env_vars TO ENSURE BACKEND TARGETS THE CORRECT DATABASE
           env_vars: |-
             NODE_ENV=production
-            FIREBASE_PROJECT_ID=supple-century-492713-e9
-            FIREBASE_DATABASE_ID=ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5
+            FIREBASE_PROJECT_ID=${{ vars.GCP_PROJECT_ID }}
+            FIREBASE_DATABASE_ID=${{ vars.FIREBASE_DATABASE_ID }}
+            BOOTSTRAP_ADMIN_EMAIL=${{ vars.BOOTSTRAP_ADMIN_EMAIL }}
           # ENSURE THIS SECRET NAME MATCHES WHAT YOU SAVED IN GCP SECRET MANAGER
           secrets: |-
             GOOGLE_GENAI_API_KEY=GEMINI_API_KEY:latest
@@ -47,5 +48,5 @@ jobs:
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.GCP_SA_KEY }}
-          projectId: supple-century-492713-e9
+          projectId: ${{ vars.GCP_PROJECT_ID }}
           channelId: live

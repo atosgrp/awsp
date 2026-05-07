@@ -7,12 +7,11 @@ service firebase.storage {
       return request.auth != null;
     }
     
+    // isAdmin — relies on the `role` custom JWT claim set by the server-side
+    // provision-user endpoint.  Hardcoded email addresses have been removed so
+    // the rules work for any new deployment without modification.
     function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.email == "rob.duffy@atos.net" ||
-        request.auth.token.email == "rob.duffy@eviden.com" ||
-        request.auth.token.role == 'admin'
-      );
+      return isAuthenticated() && request.auth.token.role == 'admin';
     }
 
     // Knowledge base documents
