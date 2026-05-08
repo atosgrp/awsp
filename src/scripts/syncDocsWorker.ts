@@ -25,8 +25,7 @@ import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from '../lib/embeddingConfig.js
 dotenv.config();
 
 const require = createRequire(import.meta.url);
-const pdfParseModule = require('pdf-parse');
-const PDFParse = pdfParseModule.PDFParse;
+const pdfParse: (buffer: Buffer) => Promise<{ text: string }> = require('pdf-parse');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -139,8 +138,7 @@ async function runSync() {
         } else if (data.mimeType === 'application/pdf') {
           try {
             const buffer = Buffer.from(data.data, 'base64');
-            const pdf = new PDFParse({ data: buffer });
-            const textResult = await pdf.getText();
+            const textResult = await pdfParse(buffer);
             textContent = textResult.text;
           } catch (e) {
             console.error(`Failed to parse PDF data for ${document.id}:`, e);
@@ -157,8 +155,7 @@ async function runSync() {
           } else if (data.mimeType === 'application/pdf') {
             const arrayBuffer = await response.arrayBuffer();
             const buffer = Buffer.from(arrayBuffer);
-            const pdf = new PDFParse({ data: buffer });
-            const textResult = await pdf.getText();
+            const textResult = await pdfParse(buffer);
             textContent = textResult.text;
           } else {
             textContent = `Title: ${data.title}\nFilename: ${data.filename}`;
