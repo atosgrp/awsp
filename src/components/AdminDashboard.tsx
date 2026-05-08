@@ -2038,15 +2038,18 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
     },
   ];
 
-  const getLinkFields = (type: DemoLinkType): string[] => {
-    const links = formData.links?.[type] || [];
-    return links.length > 0 ? links : [''];
+  const getStoredLinkFields = (links: Partial<DemoLinks> | undefined, type: DemoLinkType): string[] =>
+    links?.[type] || [];
+
+  const getDisplayLinkFields = (links: Partial<DemoLinks> | undefined, type: DemoLinkType): string[] => {
+    const stored = getStoredLinkFields(links, type);
+    return stored.length > 0 ? stored : [''];
   };
 
   const handleLinkChange = (type: DemoLinkType, index: number, value: string) => {
     setFormData((prev) => {
       const existing = prev.links || emptyDemoLinks();
-      const current = existing[type].length > 0 ? [...existing[type]] : [''];
+      const current = [...getDisplayLinkFields(prev.links, type)];
       current[index] = value;
       return {
         ...prev,
@@ -2061,7 +2064,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
   const addLinkField = (type: DemoLinkType) => {
     setFormData((prev) => {
       const existing = prev.links || emptyDemoLinks();
-      const current = existing[type].length > 0 ? [...existing[type]] : [''];
+      const current = [...getStoredLinkFields(prev.links, type)];
       return {
         ...prev,
         links: {
@@ -2075,7 +2078,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
   const removeLinkField = (type: DemoLinkType, index: number) => {
     setFormData((prev) => {
       const existing = prev.links || emptyDemoLinks();
-      const current = existing[type].length > 0 ? [...existing[type]] : [''];
+      const current = [...getStoredLinkFields(prev.links, type)];
       current.splice(index, 1);
       return {
         ...prev,
@@ -2264,7 +2267,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
                     </button>
                   </div>
                   <div className="space-y-2">
-                    {getLinkFields(config.type).map((link, index) => (
+                    {getDisplayLinkFields(formData.links, config.type).map((link, index) => (
                       <div key={`${config.type}-${index}`} className="flex items-center gap-2">
                         <input
                           type="url"
