@@ -320,7 +320,9 @@ export const geminiService = {
       const prompt =
         `Parse the following Markdown demo info sheet into a structured JSON object representing a Demo. ` +
         `Extract all fields, code samples, and metadata. If any required fields are missing, ` +
-        `infer reasonable defaults based on the content.\n\nMarkdown Content:\n${markdown}`;
+        `infer reasonable defaults based on the content. ` +
+        `If a Links section exists, map it to links.demoVideo, links.presentation, and links.caseStudy arrays.\n\n` +
+        `Markdown Content:\n${markdown}`;
       const text = await callAI(prompt, false, /* expectJson */ true);
       return parseAIJson(text);
     } catch (e) {

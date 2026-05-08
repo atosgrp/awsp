@@ -6,6 +6,7 @@ export interface Demo {
   instructions: string;
   scriptOutline: string;
   demoUrl: string;
+  links?: DemoLinks;
   demoIntro: string;
   introImages: string[];
   closingRemarks: string;
@@ -14,6 +15,12 @@ export interface Demo {
   codeSamples: CodeSample[];
   category: string;
   createdAt: number;
+}
+
+export interface DemoLinks {
+  demoVideo: string[];
+  presentation: string[];
+  caseStudy: string[];
 }
 
 export interface DemoRun {
