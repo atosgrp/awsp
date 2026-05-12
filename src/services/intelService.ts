@@ -15,9 +15,10 @@ import {
   addDoc,
 } from 'firebase/firestore';
 import { db, auth, getIdToken } from '../lib/firebase';
-import { LiveBriefing } from '../types';
+import { LiveBriefing, IntelFeedConfig } from '../types';
 import { OperationType, handleFirestoreError } from '../lib/firestoreError';
 import { sanitiseBriefing } from '../lib/briefingSchema';
+import { DEFAULT_INTEL_SEARCH_QUERY, normaliseDomainList, normaliseRssFeedUrls } from '../lib/intelFeedConfig';
 
 const COLLECTION_NAME = 'Live_Briefing_Feed';
 const LOGS_COLLECTION = 'Moderation_Logs';
@@ -134,34 +135,29 @@ export const intelService = {
     }
   },
 
-  async getIntelFeedConfig(): Promise<{ searchQuery: string; domainWhitelist: string[] }> {
+  async getIntelFeedConfig(): Promise<IntelFeedConfig> {
     try {
       const snap = await getDoc(doc(db, 'System_Config', 'intel_feed_config'));
       if (snap.exists()) {
         const data = snap.data();
-        const domainWhitelist = Array.isArray(data.domainWhitelist)
-          ? (data.domainWhitelist as unknown[]).filter((d): d is string => typeof d === 'string')
-          : [];
         return {
           searchQuery: typeof data.searchQuery === 'string' ? data.searchQuery : '',
-          domainWhitelist,
+          domainWhitelist: normaliseDomainList(data.domainWhitelist),
+          rssFeedUrls: normaliseRssFeedUrls(data.rssFeedUrls),
         };
       }
-      return { searchQuery: '', domainWhitelist: [] };
+      return { searchQuery: DEFAULT_INTEL_SEARCH_QUERY, domainWhitelist: [], rssFeedUrls: [] };
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, 'System_Config/intel_feed_config');
     }
   },
 
-  async saveIntelFeedConfig(
-    searchQuery: string,
-    updatedBy: string,
-    domainWhitelist: string[] = [],
-  ): Promise<void> {
+  async saveIntelFeedConfig(config: IntelFeedConfig, updatedBy: string): Promise<void> {
     try {
       await setDoc(doc(db, 'System_Config', 'intel_feed_config'), {
-        searchQuery,
-        domainWhitelist,
+        searchQuery: config.searchQuery.trim(),
+        domainWhitelist: normaliseDomainList(config.domainWhitelist),
+        rssFeedUrls: normaliseRssFeedUrls(config.rssFeedUrls),
         updatedAt: Date.now(),
         updatedBy,
       });

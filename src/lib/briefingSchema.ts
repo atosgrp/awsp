@@ -12,6 +12,9 @@ const ICEBREAKER_MAX = 999;
 const URL_MAX = 499;
 const URL_HASH_MAX = 99;
 const RELEVANT_DOC_MAX = 99;
+const SOURCE_NAME_MAX = 199;
+const SOURCE_DOMAIN_MAX = 199;
+const INGEST_SOURCE_LABEL_MAX = 199;
 
 /**
  * Zod schema for a Live_Briefing_Feed document.
@@ -27,6 +30,9 @@ export const BriefingSchema = z.object({
   url: z.string().max(URL_MAX).optional(),
   urlHash: z.string().max(URL_HASH_MAX).optional(),
   relevantDocId: z.string().max(RELEVANT_DOC_MAX).nullable().optional(),
+  sourceName: z.string().max(SOURCE_NAME_MAX).optional(),
+  sourceDomain: z.string().max(SOURCE_DOMAIN_MAX).optional(),
+  ingestSourceLabel: z.string().max(INGEST_SOURCE_LABEL_MAX).optional(),
   timestamp: z.number(),
   sort_key: z.number(),
   published_at: z.string(),
@@ -61,6 +67,9 @@ export function sanitiseBriefing(raw: Record<string, unknown>): BriefingData {
     ['url', URL_MAX],
     ['urlHash', URL_HASH_MAX],
     ['relevantDocId', RELEVANT_DOC_MAX],
+    ['sourceName', SOURCE_NAME_MAX],
+    ['sourceDomain', SOURCE_DOMAIN_MAX],
+    ['ingestSourceLabel', INGEST_SOURCE_LABEL_MAX],
   ];
 
   for (const [field, max] of strLimits) {

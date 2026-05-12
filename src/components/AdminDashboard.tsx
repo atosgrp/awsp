@@ -10,6 +10,7 @@ import { knowledgeService } from '../services/knowledgeService';
 import { bingoService } from '../services/bingoService';
 import { intelService } from '../services/intelService';
 import { parseAIJson } from '../lib/aiClient';
+import { DEFAULT_INTEL_SEARCH_QUERY, normaliseRssFeedUrls } from '../lib/intelFeedConfig';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -87,7 +88,9 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [isSubmittingUser, setIsSubmittingUser] = useState(false);
   const [intelSearchQuery, setIntelSearchQuery] = useState('');
   const [intelDomainWhitelist, setIntelDomainWhitelist] = useState<string[]>([]);
+  const [intelRssFeedUrls, setIntelRssFeedUrls] = useState<string[]>([]);
   const [newDomain, setNewDomain] = useState('');
+  const [newRssFeedUrl, setNewRssFeedUrl] = useState('');
   const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
   const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
   const [isIntelIngesting, setIsIntelIngesting] = useState(false);
@@ -123,10 +126,9 @@ export default function AdminDashboard({ user }: { user: User }) {
     setIsIntelConfigLoading(true);
     try {
       const config = await intelService.getIntelFeedConfig();
-      setIntelSearchQuery(
-        config.searchQuery || '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)'
-      );
+      setIntelSearchQuery(config.searchQuery || DEFAULT_INTEL_SEARCH_QUERY);
       setIntelDomainWhitelist(config.domainWhitelist ?? []);
+      setIntelRssFeedUrls(config.rssFeedUrls ?? []);
     } catch (error) {
       console.error('Failed to load intel feed config', error);
     } finally {
@@ -241,11 +243,18 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleSaveIntelConfig = async () => {
     setIsIntelConfigSaving(true);
     try {
-      await intelService.saveIntelFeedConfig(intelSearchQuery, user.email, intelDomainWhitelist);
-      alert('Search terms saved successfully.');
+      await intelService.saveIntelFeedConfig(
+        {
+          searchQuery: intelSearchQuery,
+          domainWhitelist: intelDomainWhitelist,
+          rssFeedUrls: intelRssFeedUrls,
+        },
+        user.email,
+      );
+      alert('Feed settings saved successfully.');
     } catch (error) {
       console.error('Failed to save intel config', error);
-      alert('Failed to save search terms.');
+      alert('Failed to save feed settings.');
     } finally {
       setIsIntelConfigSaving(false);
     }
@@ -268,8 +277,23 @@ export default function AdminDashboard({ user }: { user: User }) {
     setIntelDomainWhitelist(prev => prev.filter(d => d !== domain));
   };
 
+  const handleAddRssFeedUrl = () => {
+    const [normalisedUrl] = normaliseRssFeedUrls([newRssFeedUrl]);
+    if (!normalisedUrl || intelRssFeedUrls.includes(normalisedUrl)) return;
+    setIntelRssFeedUrls(prev => [...prev, normalisedUrl]);
+    setNewRssFeedUrl('');
+  };
+
+  const handleRemoveRssFeedUrl = (url: string) => {
+    setIntelRssFeedUrls(prev => prev.filter(existingUrl => existingUrl !== url));
+  };
+
   const handleDomainKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') { e.preventDefault(); handleAddDomain(); }
+  };
+
+  const handleRssFeedKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') { e.preventDefault(); handleAddRssFeedUrl(); }
   };
 
   const handleTriggerIngest = async () => {
@@ -986,17 +1010,74 @@ export default function AdminDashboard({ user }: { user: User }) {
             <div className="space-y-6">
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-[#3C4043]">
-                  Search Query
+                  RSS Feed Sources
                 </label>
                 <p className="text-xs text-[#5F6368]">
-                  Enter keywords for the Google News RSS feed. Use AND, OR, and quotes for phrases.
+                  Add direct RSS or Atom feed URLs to control which publishers feed the Pulse Feed.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={newRssFeedUrl}
+                    onChange={(e) => setNewRssFeedUrl(e.target.value)}
+                    onKeyDown={handleRssFeedKeyDown}
+                    className="flex-1 px-4 py-2 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
+                    placeholder="https://cloudblog.withgoogle.com/rss/"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddRssFeedUrl}
+                    disabled={!newRssFeedUrl.trim()}
+                    className="flex items-center gap-1 px-4 py-2 rounded-xl bg-[#0066A1] text-white text-sm font-medium hover:bg-[#00558A] disabled:bg-[#F1F3F4] disabled:text-[#5F6368] transition-colors"
+                  >
+                    <Plus size={16} />
+                    Add
+                  </button>
+                </div>
+                {intelRssFeedUrls.length > 0 && (
+                  <div className="space-y-2 mt-2">
+                    {intelRssFeedUrls.map(feedUrl => (
+                      <div
+                        key={feedUrl}
+                        className="flex items-center gap-2 p-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl"
+                      >
+                        <code className="text-xs text-[#5F6368] break-all flex-1">{feedUrl}</code>
+                        <a
+                          href={feedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-shrink-0 p-1.5 text-[#0066A1] hover:bg-[#E6F0F6] rounded-lg transition-colors"
+                          title="Open RSS source"
+                        >
+                          <ExternalLink size={16} />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRssFeedUrl(feedUrl)}
+                          className="p-1.5 text-[#D93025] hover:bg-[#FCE8E6] rounded-lg transition-colors"
+                          aria-label={`Remove ${feedUrl}`}
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">
+                  Google News Search Query
+                </label>
+                <p className="text-xs text-[#5F6368]">
+                  Optional fallback search. Leave blank if you only want stories from the explicit RSS sources above.
                 </p>
                 <textarea
                   value={intelSearchQuery}
                   onChange={(e) => setIntelSearchQuery(e.target.value)}
                   rows={4}
                   className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none font-mono text-sm resize-none"
-                  placeholder={'"Google Cloud Next 2026" AND (announcements OR keynote OR launch)'}
+                  placeholder={DEFAULT_INTEL_SEARCH_QUERY}
                 />
               </div>
 
@@ -1005,7 +1086,7 @@ export default function AdminDashboard({ user }: { user: User }) {
                   Domain Whitelist
                 </label>
                 <p className="text-xs text-[#5F6368]">
-                  Only articles from these domains will be ingested. Leave empty to allow all sources.
+                  Restrict ingestion to specific publisher domains. Applied to both direct RSS feeds and Google News results.
                 </p>
                 <div className="flex gap-2">
                   <input
@@ -1049,36 +1130,38 @@ export default function AdminDashboard({ user }: { user: User }) {
               </div>
 
 
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-[#3C4043]">Live RSS URL Preview</label>
-                <div className="flex items-center gap-2 p-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl">
-                  <code className="text-xs text-[#5F6368] break-all flex-1">
-                    {`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
-                  </code>
-                  <a
-                    href={`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-shrink-0 p-1.5 text-[#0066A1] hover:bg-[#E6F0F6] rounded-lg transition-colors"
-                    title="Open RSS feed in new tab"
-                  >
-                    <ExternalLink size={16} />
-                  </a>
+              {intelSearchQuery.trim() && (
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-[#3C4043]">Google News RSS Preview</label>
+                  <div className="flex items-center gap-2 p-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl">
+                    <code className="text-xs text-[#5F6368] break-all flex-1">
+                      {`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
+                    </code>
+                    <a
+                      href={`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-shrink-0 p-1.5 text-[#0066A1] hover:bg-[#E6F0F6] rounded-lg transition-colors"
+                      title="Open RSS feed in new tab"
+                    >
+                      <ExternalLink size={16} />
+                    </a>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="flex justify-end">
                 <button
                   onClick={handleSaveIntelConfig}
-                  disabled={isIntelConfigSaving || !intelSearchQuery.trim()}
+                  disabled={isIntelConfigSaving || (!intelSearchQuery.trim() && intelRssFeedUrls.length === 0)}
                   className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-colors shadow-md ${
-                    isIntelConfigSaving || !intelSearchQuery.trim()
+                    isIntelConfigSaving || (!intelSearchQuery.trim() && intelRssFeedUrls.length === 0)
                       ? 'bg-[#F1F3F4] text-[#5F6368]'
                       : 'bg-[#0066A1] text-white hover:bg-[#00558A]'
                   }`}
                 >
                   {isIntelConfigSaving ? <Loader2 className="animate-spin" size={20} /> : <Save size={20} />}
-                  {isIntelConfigSaving ? 'Saving...' : 'Save Search Terms'}
+                  {isIntelConfigSaving ? 'Saving...' : 'Save Feed Settings'}
                 </button>
               </div>
             </div>
