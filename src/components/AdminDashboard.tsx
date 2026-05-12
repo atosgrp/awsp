@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink } from 'lucide-react';
-import { Demo, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
+import { Demo, DemoLinks, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
 import { getAllUsers, updateUserRole, deleteUser, addUser } from '../services/userService';
 import { geminiService } from '../services/geminiService';
@@ -55,6 +55,18 @@ const resizeImage = (file: File, maxWidth = 1024, maxHeight = 1024): Promise<str
     reader.readAsDataURL(file);
   });
 };
+
+const emptyDemoLinks = (): DemoLinks => ({
+  demoVideo: [],
+  presentation: [],
+  caseStudy: [],
+});
+
+const normalizeDemoLinks = (links?: Partial<DemoLinks>): DemoLinks => ({
+  demoVideo: (links?.demoVideo || []).map((link) => link.trim()).filter(Boolean),
+  presentation: (links?.presentation || []).map((link) => link.trim()).filter(Boolean),
+  caseStudy: (links?.caseStudy || []).map((link) => link.trim()).filter(Boolean),
+});
 
 export default function AdminDashboard({ user }: { user: User }) {
   const [demos, setDemos] = useState<Demo[]>([]);
@@ -457,6 +469,7 @@ export default function AdminDashboard({ user }: { user: User }) {
         instructions: parsedDemo.instructions || '',
         scriptOutline: parsedDemo.scriptOutline || '',
         demoUrl: parsedDemo.demoUrl || '',
+        links: normalizeDemoLinks(parsedDemo.links),
         demoIntro: parsedDemo.demoIntro || '',
         introImages: [],
         closingRemarks: parsedDemo.closingRemarks || '',
@@ -1710,6 +1723,7 @@ function VideoAnalysisModal({ onClose, onComplete }: VideoAnalysisModalProps) {
         category: result.category || 'Generative AI',
         introImages: introImages,
         demoUrl: '',
+        links: emptyDemoLinks(),
         codeSamples: [],
         createdAt: Date.now()
       };
@@ -1991,6 +2005,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
       instructions: '',
       scriptOutline: '',
       demoUrl: '',
+      links: emptyDemoLinks(),
       demoIntro: '',
       introImages: [],
       closingRemarks: '',
@@ -2004,6 +2019,76 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
   const [newSample, setNewSample] = useState<Partial<CodeSample>>({ label: '', code: '', language: 'javascript' });
   const [editingSampleId, setEditingSampleId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  type DemoLinkType = keyof DemoLinks;
+  const demoLinkConfigs: Array<{ type: DemoLinkType; label: string; placeholder: string }> = [
+    {
+      type: 'demoVideo',
+      label: 'Demo Video',
+      placeholder: 'https://...',
+    },
+    {
+      type: 'presentation',
+      label: 'Presentation',
+      placeholder: 'https://...',
+    },
+    {
+      type: 'caseStudy',
+      label: 'Case Study',
+      placeholder: 'https://...',
+    },
+  ];
+
+  const getStoredLinks = (links: Partial<DemoLinks> | undefined, type: DemoLinkType): string[] =>
+    links?.[type] || [];
+
+  const getDisplayLinks = (links: Partial<DemoLinks> | undefined, type: DemoLinkType): string[] => {
+    const stored = getStoredLinks(links, type);
+    return stored.length > 0 ? stored : [''];
+  };
+
+  const handleLinkChange = (type: DemoLinkType, index: number, value: string) => {
+    setFormData((prev) => {
+      const existing = prev.links || emptyDemoLinks();
+      const current = [...getDisplayLinks(prev.links, type)];
+      current[index] = value;
+      return {
+        ...prev,
+        links: {
+          ...existing,
+          [type]: current,
+        },
+      };
+    });
+  };
+
+  const addLinkField = (type: DemoLinkType) => {
+    setFormData((prev) => {
+      const existing = prev.links || emptyDemoLinks();
+      const current = [...getStoredLinks(prev.links, type)];
+      return {
+        ...prev,
+        links: {
+          ...existing,
+          [type]: [...current, ''],
+        },
+      };
+    });
+  };
+
+  const removeLinkField = (type: DemoLinkType, index: number) => {
+    setFormData((prev) => {
+      const existing = prev.links || emptyDemoLinks();
+      const current = [...getStoredLinks(prev.links, type)];
+      current.splice(index, 1);
+      return {
+        ...prev,
+        links: {
+          ...existing,
+          [type]: current,
+        },
+      };
+    });
+  };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2099,7 +2184,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
       alert('Please provide a title for the demo.');
       return;
     }
-    onSave(formData as Demo);
+    onSave({ ...formData, links: normalizeDemoLinks(formData.links) } as Demo);
   };
 
   return (
@@ -2166,6 +2251,44 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
                 className="w-full px-4 py-2 border border-[#DADCE0] rounded-lg focus:ring-2 focus:ring-[#1A73E8] focus:border-transparent outline-none"
                 placeholder="https://console.cloud.google.com/..."
               />
+            </div>
+            <div className="space-y-4">
+              <label className="text-sm font-medium text-[#5F6368]">Links</label>
+              {demoLinkConfigs.map((config) => (
+                <div key={config.type} className="space-y-2 border border-[#E8EAED] rounded-lg p-3 bg-[#FAFBFC]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-[#3C4043] font-medium">{config.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => addLinkField(config.type)}
+                      className="text-xs font-medium text-[#1A73E8] hover:underline"
+                    >
+                      + Add Link
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {getDisplayLinks(formData.links, config.type).map((link, index) => (
+                      <div key={`${config.type}-${index}`} className="flex items-center gap-2">
+                        <input
+                          type="url"
+                          value={link}
+                          onChange={(e) => handleLinkChange(config.type, index, e.target.value)}
+                          className="w-full px-4 py-2 border border-[#DADCE0] rounded-lg focus:ring-2 focus:ring-[#1A73E8] focus:border-transparent outline-none"
+                          placeholder={config.placeholder}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeLinkField(config.type, index)}
+                          className="p-2 text-[#5F6368] hover:text-[#D93025] hover:bg-[#FCE8E6] rounded-lg transition-colors"
+                          title="Remove link"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-[#5F6368]">Short Description</label>

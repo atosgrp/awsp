@@ -47,6 +47,33 @@ export const exportDemoToMarkdown = (demo: Demo): string => {
   if (demo.scriptOutline) md += `## Script Outline\n${demo.scriptOutline}\n\n`;
   if (demo.closingRemarks) md += `## Closing Remarks\n${demo.closingRemarks}\n\n`;
   if (demo.demoUrl) md += `## Demo URL\n${demo.demoUrl}\n\n`;
+  const demoVideoLinks = demo.links?.demoVideo?.map((link) => link.trim()).filter(Boolean) ?? [];
+  const presentationLinks = demo.links?.presentation?.map((link) => link.trim()).filter(Boolean) ?? [];
+  const caseStudyLinks = demo.links?.caseStudy?.map((link) => link.trim()).filter(Boolean) ?? [];
+  if (demoVideoLinks.length > 0 || presentationLinks.length > 0 || caseStudyLinks.length > 0) {
+    md += `## Links\n\n`;
+    if (demoVideoLinks.length > 0) {
+      md += `### Demo Video\n`;
+      demoVideoLinks.forEach((link) => {
+        md += `- ${link}\n`;
+      });
+      md += `\n`;
+    }
+    if (presentationLinks.length > 0) {
+      md += `### Presentation\n`;
+      presentationLinks.forEach((link) => {
+        md += `- ${link}\n`;
+      });
+      md += `\n`;
+    }
+    if (caseStudyLinks.length > 0) {
+      md += `### Case Study\n`;
+      caseStudyLinks.forEach((link) => {
+        md += `- ${link}\n`;
+      });
+      md += `\n`;
+    }
+  }
   if (demo.codeSamples?.length) {
     md += `## Code Samples\n\n`;
     demo.codeSamples.forEach((code) => {

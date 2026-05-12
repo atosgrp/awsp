@@ -214,6 +214,21 @@ export default function DemoView() {
     downloadMarkdown(markdown, `${demo.title.replace(/\s+/g, '_').toLowerCase()}_info_sheet.md`);
   };
 
+  const linkSections = [
+    {
+      label: 'Demo Video',
+      links: demo.links?.demoVideo?.map((link) => link.trim()).filter(Boolean) || [],
+    },
+    {
+      label: 'Presentation',
+      links: demo.links?.presentation?.map((link) => link.trim()).filter(Boolean) || [],
+    },
+    {
+      label: 'Case Study',
+      links: demo.links?.caseStudy?.map((link) => link.trim()).filter(Boolean) || [],
+    },
+  ].filter((section) => section.links.length > 0);
+
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#F8F9FA] flex flex-col">
       {/* Top Bar */}
@@ -256,6 +271,35 @@ export default function DemoView() {
           </button>
         </div>
       </div>
+
+      {linkSections.length > 0 && (
+        <div className="px-4 md:px-8 py-4 border-b border-[#DADCE0] bg-white">
+          <div className="max-w-6xl mx-auto">
+            <h2 className="text-sm font-semibold text-[#5F6368] uppercase tracking-wider mb-3">Links</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {linkSections.map((section) => (
+                <div key={section.label} className="bg-[#F8F9FA] border border-[#E8EAED] rounded-xl p-4 space-y-2">
+                  <h3 className="text-sm font-medium text-[#202124]">{section.label}</h3>
+                  <div className="space-y-2">
+                    {section.links.map((link, index) => (
+                      <a
+                        key={`${section.label}-${index}`}
+                        href={link}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-2 text-sm text-[#0066A1] hover:underline break-all"
+                      >
+                        <ExternalLink size={14} />
+                        {link}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 flex overflow-hidden">
         <AnimatePresence>
