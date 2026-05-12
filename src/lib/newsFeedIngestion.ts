@@ -197,10 +197,11 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
 }
 
 function getDefaultEnrichment(item: ParsedFeedItem) {
+  const sourceLabel = item.sourceName || item.feedSourceLabel || 'industry';
   return {
     summary: item.summary || item.title,
     atos_strategic_value:
-      `Track this ${item.sourceName || item.feedSourceLabel} update for potential Cloud, Data, Security, or GenAI relevance to Atos clients.`,
+      `Track this ${sourceLabel} update for potential Cloud, Data, Security, or GenAI relevance to Atos clients.`,
     outreach_icebreaker_text:
       'I noticed this industry update and thought it could be relevant to your current priorities around [Area of Interest].',
   };
