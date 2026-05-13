@@ -688,6 +688,7 @@ function ManualEntryView({ lead, onChange, onCancel, onNext }: { lead: Partial<L
 function ReviewView({ lead, onChange, onCancel, onSave, isProcessing }: { lead: Partial<Lead>, onChange: (updates: Partial<Lead> | ((prev: Partial<Lead>) => Partial<Lead>)) => void, onCancel: () => void, onSave: () => void, isProcessing: boolean }) {
   const [isSearchingLinkedIn, setIsSearchingLinkedIn] = useState(false);
   const [isRecordingNote, setIsRecordingNote] = useState(false);
+  const [isEditingContact, setIsEditingContact] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
 
@@ -775,8 +776,43 @@ function ReviewView({ lead, onChange, onCancel, onSave, isProcessing }: { lead: 
           <img src={lead.badgePhotoUrl} alt="Badge" className="w-24 h-24 rounded-xl object-cover border border-[#DADCE0] shrink-0" />
         )}
         <div className="flex-1">
-          <h3 className="text-xl font-medium text-[#202124] mb-1">{lead.firstName} {lead.lastName}</h3>
+          <div className="flex justify-between items-center mb-3 gap-3">
+            <h3 className="text-xl font-medium text-[#202124]">{lead.firstName} {lead.lastName}</h3>
+            <button
+              onClick={() => setIsEditingContact(prev => !prev)}
+              className="px-3 py-1.5 rounded-full text-sm font-medium border border-[#DADCE0] bg-white text-[#3C4043] hover:bg-[#F1F3F4] transition-colors flex items-center gap-1 shrink-0"
+            >
+              <Edit2 size={14} />
+              {isEditingContact ? 'Done' : 'Edit'}
+            </button>
+          </div>
           <p className="text-[#5F6368] mb-4">{lead.title ? `${lead.title} at ` : ''}{lead.company} • {lead.email}</p>
+
+          {isEditingContact && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+              <input
+                type="text"
+                value={lead.firstName || ''}
+                onChange={(e) => onChange({ firstName: e.target.value })}
+                placeholder="First name"
+                className="w-full px-3 py-2 bg-white border border-[#DADCE0] rounded-lg focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
+              />
+              <input
+                type="text"
+                value={lead.lastName || ''}
+                onChange={(e) => onChange({ lastName: e.target.value })}
+                placeholder="Last name"
+                className="w-full px-3 py-2 bg-white border border-[#DADCE0] rounded-lg focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
+              />
+              <input
+                type="text"
+                value={lead.company || ''}
+                onChange={(e) => onChange({ company: e.target.value })}
+                placeholder="Company"
+                className="w-full px-3 py-2 bg-white border border-[#DADCE0] rounded-lg focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none"
+              />
+            </div>
+          )}
           
           <div className="flex items-center gap-4">
             {isSearchingLinkedIn ? (
