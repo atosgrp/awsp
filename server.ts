@@ -21,41 +21,14 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// --- 1. Initialize Genkit ---
-// Debug: log which environment variables are present (without exposing values).
-// Only runs outside of production to avoid noisy logs in deployed environments.
-if (process.env.NODE_ENV !== 'production') {
-    console.log('🔑 GOOGLE_GENAI_API_KEY:', process.env.GOOGLE_GENAI_API_KEY ? '✅ Set' : '❌ Missing');
-    console.log('🔑 GEMINI_API_KEY:', process.env.GEMINI_API_KEY ? '✅ Set' : '❌ Missing');
-}
-
-// GOOGLE_GENAI_API_KEY is the primary key; GEMINI_API_KEY is accepted as a fallback.
-const apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
-// Track which env var supplied the key so the health endpoint can report it.
-const geminiKeySource = process.env.GOOGLE_GENAI_API_KEY
-    ? 'GOOGLE_GENAI_API_KEY'
-    : process.env.GEMINI_API_KEY
-        ? 'GEMINI_API_KEY'
-        : null;
-
-// Validate that the API key exists before attempting to initialize Genkit.
-// Without this check, googleAI({ apiKey: undefined }) causes the cryptic
-// "Cannot convert undefined or null to object" error at runtime.
-if (!apiKey) {
-    throw new Error(
-        '❌ Missing Gemini API key. Set GOOGLE_GENAI_API_KEY (preferred) or GEMINI_API_KEY ' +
-        'in your environment variables or .env file.'
-    );
-}
-
+// --- 1. Initialize Genkit with Vertex AI (uses Application Default Credentials) ---
 const ai = genkit({
-    plugins: [googleAI({ apiKey })],
-    model: 'googleai/gemini-2.5-flash',
+    plugins: [vertexAI({ projectId: process.env.FIREBASE_PROJECT_ID, location: 'us-central1' })],
+    model: 'vertexai/gemini-2.5-flash',
 });
 
-// GoogleGenAI instance for embeddings and direct generation.
-// gemini-embedding-001 is available on the default v1beta endpoint.
-const genkitAI = new GoogleGenAI({ apiKey });
+// GoogleGenAI instance for embeddings and direct generation via Vertex AI.
+const genkitAI = new GoogleGenAI({ vertexai: true, project: process.env.FIREBASE_PROJECT_ID, location: 'us-central1' });
 
 // --- 2. Initialize Firebase Admin once at startup ---
 // FIREBASE_PROJECT_ID and FIREBASE_DATABASE_ID are required — no hardcoded fallbacks.
@@ -116,7 +89,7 @@ const MAX_CONTEXT_CHARS = 7500;
 
 // EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
 // src/lib/embeddingConfig.ts — single source of truth shared with
-// syncDocsWorker.ts. Use the plain model name (no 'googleai/' prefix) because
+// syncDocsWorker.ts. Use the plain model name (no 'vertexai/' prefix) because
 // we call the GoogleGenAI SDK directly rather than routing through Genkit.
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
@@ -157,12 +130,10 @@ const atosGoNextFlow = ai.defineFlow(
                 contextText = contextText.substring(0, MAX_CONTEXT_CHARS);
             }
 
-            // Using gemini-2.5-flash to avoid 404 errors on older endpoints.
-            // When a Context Cache is available, pass it so Gemini bills the
-            // knowledge-corpus tokens at the cached-token rate (~75% cheaper).
+            // Using gemini-2.5-flash via Vertex AI.
             const ragConfig: Record<string, unknown> = { temperature: 0.3 };
             const llmResponse = await ai.generate({
-                model: 'googleai/gemini-2.5-flash',
+                model: 'vertexai/gemini-2.5-flash',
                 prompt: `
                   You are an Atos strategy expert. Use the following context to answer the question accurately.
                   CONTEXT: ${contextText || "No matching documents found."} 
@@ -697,12 +668,8 @@ async function startServer() {
             status: 'ok',
             engine: 'Genkit/Atos-Go-Next',
             time: new Date().toISOString(),
-            geminiKeyConfigured: !!apiKey,
+            vertexAIConfigured: !!process.env.FIREBASE_PROJECT_ID,
         };
-        // In non-production environments also reveal which env var supplied the key.
-        if (process.env.NODE_ENV !== 'production') {
-            health.geminiKeySource = geminiKeySource ?? 'none';
-        }
         res.json(health);
     });
 
@@ -758,7 +725,7 @@ async function startServer() {
 
         try {
             const llmResponse = await ai.generate({
-                model: 'googleai/gemini-2.5-flash',
+                model: 'vertexai/gemini-2.5-flash',
                 prompt,
                 config: { temperature: 0.7 },
             });
@@ -804,7 +771,7 @@ async function startServer() {
                 const genConfig: Record<string, unknown> = { temperature: 0.7 };
                 if (expectJson) genConfig.responseMimeType = 'application/json';
                 const llmResponse = await ai.generate({
-                    model: 'googleai/gemini-2.5-flash',
+                    model: 'vertexai/gemini-2.5-flash',
                     prompt,
                     config: genConfig,
                 });
