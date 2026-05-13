@@ -11,7 +11,7 @@ import rateLimit from 'express-rate-limit';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
-import { googleAI } from '@genkit-ai/google-genai';
+import { vertexAI } from '@genkit-ai/vertexai';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './src/lib/embeddingConfig.js';
 import { NEWS_INGEST_INTERVAL_MS, runNewsFeedIngestion } from './src/lib/newsFeedIngestion.js';
