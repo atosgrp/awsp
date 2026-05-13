@@ -816,6 +816,58 @@ async function startServer() {
         }
     });
 
+    // Multimodal badge/business-card contact extraction endpoint.
+    // Accepts { base64Image: string, mimeType: string } and returns
+    // { firstName, lastName, title, company, email, phone }.
+    app.post('/api/extract-contact', authenticate, limiter, async (req, res) => {
+        const { base64Image, mimeType } = req.body;
+        if (!base64Image || !mimeType) {
+            return res.status(400).json({ error: 'base64Image and mimeType are required' });
+        }
+
+        try {
+            const prompt =
+                `You are extracting contact data from a conference badge or business card image.\n` +
+                `Only extract what is visible in the image.\n` +
+                `Critical focus fields: firstName, lastName, and company.\n` +
+                `Badges may only contain first name, last name, and company.\n` +
+                `Do not guess or hallucinate any values.\n` +
+                `If a value is not clearly visible, return an empty string.\n` +
+                `Return ONLY valid JSON with exactly these keys: firstName, lastName, title, company, email, phone.\n` +
+                `If full name appears on one line, split into firstName and lastName.\n` +
+                `Do not include markdown or extra text.`;
+
+            const result = await genkitAI.models.generateContent({
+                model: 'gemini-2.5-flash',
+                contents: [
+                    {
+                        role: 'user',
+                        parts: [
+                            { inlineData: { mimeType, data: base64Image } },
+                            { text: prompt },
+                        ],
+                    },
+                ],
+            });
+
+            const text = result.text || '';
+            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+            const parsed = JSON.parse(cleaned);
+
+            res.json({
+                firstName: String(parsed.firstName || ''),
+                lastName: String(parsed.lastName || ''),
+                title: String(parsed.title || ''),
+                company: String(parsed.company || ''),
+                email: String(parsed.email || ''),
+                phone: String(parsed.phone || ''),
+            });
+        } catch (error: any) {
+            console.error('❌ /api/extract-contact error:', error.message);
+            res.status(500).json({ error: error.message || 'Contact extraction failed' });
+        }
+    });
+
     // Multimodal image verification endpoint — used by the Bingo feature.
     // Accepts { base64Image: string, mimeType: string, challenge: string } and
     // returns { verified: boolean, reason: string, confidence: number }.
