@@ -35,7 +35,7 @@ Atos Go-Next is an enterprise-grade web application built for Atos sales profess
 | 🤝 **Networker** | Lead capture with badge photo scanning (Gemini Vision), voice notes, and heat-rating |
 | 🗺️ **Team Radar** | Google Maps live view of where team members are pinned at the venue |
 | 📸 **Team Gallery** | Shared photo wall for bingo challenge completions and general conference moments |
-| 📰 **The Pulse** | Live AI briefing feed — ingests RSS/news every 6 hours via a scheduled GitHub Actions workflow, summarised by Gemini 2.5 Flash with strategic Atos context |
+| 📰 **The Pulse** | Live AI briefing feed — ingests RSS/news every 6 hours via a scheduled GitHub Actions workflow, summarized by Gemini 2.5 Flash with strategic Atos context |
 | 🤖 **Atos Intel** | Document Q&A and strategy insights via RAG (Firestore Vector Search + Gemini 2.5 Flash) |
 | 🎲 **Conference Bingo** | Per-user bingo board with photo proof completion |
 | 🔐 **Admin Dashboard** | User management, knowledge base uploads (PDF/Word), audit logs, and feed config |
@@ -95,13 +95,13 @@ Atos Go-Next is an enterprise-grade web application built for Atos sales profess
 | @genkit-ai/google-genai | ^1.30.1 | Gemini API plugin for Genkit |
 | @genkit-ai/firebase | ^1.30.1 | Firebase Genkit plugin |
 | @google/genai | ^1.50.1 | Direct Gemini SDK (embeddings + vision) |
-| Gemini 2.5 Flash | — | LLM for Q&A, summarisation, badge OCR |
+| Gemini 2.5 Flash | — | LLM for Q&A, summarization, badge OCR |
 | gemini-embedding-001 | — | 768-dimension text embeddings for RAG |
 
 ### ☁️ Infrastructure
 | Technology | Purpose |
 |---|---|
-| Google Cloud Run (us-west1) | Containerised backend — serves `/api/*` |
+| Google Cloud Run (us-west1) | Containerized backend — serves `/api/*` |
 | Firebase Hosting | React SPA + rewrites `/api/**` to Cloud Run |
 | Firestore (named database) | Primary database with COSINE vector index for RAG |
 | Firebase Authentication | Google OAuth with custom JWT claims for roles |
