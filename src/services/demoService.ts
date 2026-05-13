@@ -149,4 +149,14 @@ export const demoService = {
       return [];
     }
   },
+
+  async resetAllRuns(): Promise<void> {
+    try {
+      const runsSnap = await getDocs(collection(db, 'runs'));
+      const deletePromises = runsSnap.docs.map((d) => deleteDoc(doc(db, 'runs', d.id)));
+      await Promise.all(deletePromises);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'runs');
+    }
+  },
 };

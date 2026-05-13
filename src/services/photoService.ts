@@ -46,5 +46,16 @@ export const photoService = {
       console.error('Error deleting photo:', error);
       throw error;
     }
+  },
+
+  async deleteAllPhotos(): Promise<void> {
+    try {
+      const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+      const deletePromises = snapshot.docs.map((d) => deleteDoc(doc(db, COLLECTION_NAME, d.id)));
+      await Promise.all(deletePromises);
+    } catch (error) {
+      console.error('Error deleting all photos:', error);
+      throw error;
+    }
   }
 };

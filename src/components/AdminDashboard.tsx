@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink } from 'lucide-react';
+import { Plus, Edit2, Trash2, Save, X, Code, FileText, Info, HelpCircle, Sparkles, Loader2, Monitor, Bold, Heading, List, ListOrdered, Eye, Type, BarChart3, Download, Users, Calendar, Play, Video, Upload, Wand2, Map as MapIcon, Star, Image as ImageIcon, BookOpen, FileDown, FileUp, RefreshCw, Rss, ExternalLink, AlertTriangle } from 'lucide-react';
 import { Demo, DemoLinks, CodeSample, DemoRun, User, Lead, Photo, KnowledgeDoc } from '../types';
 import { demoService, exportDemoToMarkdown, downloadMarkdown } from '../services/demoService';
 import { getAllUsers, updateUserRole, deleteUser, addUser } from '../services/userService';
@@ -9,6 +9,7 @@ import { photoService } from '../services/photoService';
 import { knowledgeService } from '../services/knowledgeService';
 import { bingoService } from '../services/bingoService';
 import { intelService } from '../services/intelService';
+import { teamRadarService } from '../services/teamRadarService';
 import { parseAIJson } from '../lib/aiClient';
 import { DEFAULT_INTEL_SEARCH_QUERY, normaliseRssFeedUrls } from '../lib/intelFeedConfig';
 import { motion, AnimatePresence } from 'motion/react';
@@ -106,6 +107,8 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
   const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
   const [isIntelIngesting, setIsIntelIngesting] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -329,6 +332,39 @@ export default function AdminDashboard({ user }: { user: User }) {
       alert(error.message || 'Failed to trigger ingestion.');
     } finally {
       setIsIntelIngesting(false);
+    }
+  };
+
+  const handleResetApp = async () => {
+    setIsResetting(true);
+    try {
+      await Promise.all([
+        demoService.resetAllRuns(),
+        leadService.deleteAllLeads(),
+        photoService.deleteAllPhotos(),
+        bingoService.resetAllBoards(),
+        teamRadarService.clearAllPins(),
+        intelService.deleteAllBriefings(),
+        intelService.resetFeedConfig(),
+      ]);
+      // Refresh local state
+      const [demosData, runsData] = await Promise.all([
+        demoService.getDemos(),
+        demoService.getDemoRuns(user.role),
+      ]);
+      setDemos(demosData);
+      setRuns(runsData);
+      setLeads([]);
+      setPhotos([]);
+      setIntelSearchQuery('');
+      setIntelDomainWhitelist([]);
+      setIntelRssFeedUrls([]);
+      setShowResetModal(false);
+    } catch (error: any) {
+      console.error('App reset failed:', error);
+      alert(error.message || 'Reset failed. Some data may not have been cleared.');
+    } finally {
+      setIsResetting(false);
     }
   };
 
@@ -572,8 +608,7 @@ export default function AdminDashboard({ user }: { user: User }) {
             <p className="text-[#5F6368] mt-2">Manage Atos Go Next content and metrics</p>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
-            <div className="bg-white border border-[#DADCE0] rounded-full p-1 flex overflow-x-auto no-scrollbar w-full sm:w-auto">
-              <button
+            <div className="bg-white border border-[#DADCE0] rounded-full p-1 flex overflow-x-auto no-scrollbar w-full sm:w-auto">              <button
                 onClick={() => setView('demos')}
                 className={`px-6 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
                   view === 'demos' ? 'bg-[#0066A1] text-white shadow-md' : 'text-[#5F6368] hover:bg-[#F1F3F4]'
@@ -653,6 +688,14 @@ export default function AdminDashboard({ user }: { user: User }) {
                 </button>
               </div>
             )}
+            <button
+              onClick={() => setShowResetModal(true)}
+              className="flex items-center justify-center gap-2 bg-[#FCE8E6] hover:bg-[#FAD2CF] text-[#D93025] px-5 py-2.5 rounded-full font-medium transition-all whitespace-nowrap text-sm border border-[#F5C6C2] shadow-sm"
+              title="Reset app data for a new event"
+            >
+              <AlertTriangle size={16} />
+              Reset for New Event
+            </button>
           </div>
         </header>
 
@@ -1424,6 +1467,13 @@ export default function AdminDashboard({ user }: { user: User }) {
             }}
           />
         )}
+        {showResetModal && (
+          <ResetAppModal
+            isResetting={isResetting}
+            onClose={() => setShowResetModal(false)}
+            onConfirm={handleResetApp}
+          />
+        )}
         {(isAdding || editingDemo) && (
           <DemoFormModal
             demo={editingDemo}
@@ -1581,6 +1631,95 @@ function UserDeleteConfirmationModal({ userEmail, onClose, onConfirm }: UserDele
               className="flex-1 py-3 bg-[#D93025] text-white rounded-xl font-medium hover:bg-[#C5221F] transition-all shadow-md"
             >
               Delete User
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+interface ResetAppModalProps {
+  isResetting: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+function ResetAppModal({ isResetting, onClose, onConfirm }: ResetAppModalProps) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
+    >
+      <motion.div
+        initial={{ scale: 0.9, y: 20 }}
+        animate={{ scale: 1, y: 0 }}
+        exit={{ scale: 0.9, y: 20 }}
+        className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden my-8"
+      >
+        <div className="p-8">
+          <div className="flex items-center gap-4 mb-6">
+            <div className="w-14 h-14 bg-[#FCE8E6] text-[#D93025] rounded-full flex items-center justify-center flex-shrink-0">
+              <AlertTriangle size={28} />
+            </div>
+            <div>
+              <h2 className="text-2xl font-medium text-[#202124]">Reset App for New Event</h2>
+              <p className="text-sm text-[#D93025] font-medium mt-0.5">This action cannot be undone</p>
+            </div>
+          </div>
+
+          <p className="text-[#3C4043] mb-4">
+            This will permanently delete all user-generated data to prepare the app for a new event.
+            The following will be removed:
+          </p>
+
+          <ul className="space-y-2 mb-6 text-sm text-[#3C4043]">
+            {[
+              'Demo metrics and run history (counters reset to zero)',
+              'All network contacts captured by users',
+              'All photos in the photo gallery',
+              'Bingo game boards and progress for all users',
+              'All check-ins on the team map',
+              'All news feed articles',
+              'News feed sources and search configuration',
+            ].map((item) => (
+              <li key={item} className="flex items-start gap-2">
+                <span className="text-[#D93025] mt-0.5 flex-shrink-0">✕</span>
+                {item}
+              </li>
+            ))}
+          </ul>
+
+          <div className="bg-[#FEF7E0] border border-[#FBBC05]/40 rounded-xl p-4 mb-6 text-sm text-[#856404]">
+            <strong>Not affected:</strong> Demo content, user accounts, and admin accounts will remain unchanged.
+          </div>
+
+          <div className="flex gap-3">
+            <button
+              onClick={onClose}
+              disabled={isResetting}
+              className="flex-1 py-3 border border-[#DADCE0] text-[#5F6368] rounded-xl font-medium hover:bg-[#F1F3F4] transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={onConfirm}
+              disabled={isResetting}
+              className="flex-1 py-3 bg-[#D93025] text-white rounded-xl font-medium hover:bg-[#C5221F] transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-70"
+            >
+              {isResetting ? (
+                <>
+                  <Loader2 size={18} className="animate-spin" />
+                  Resetting…
+                </>
+              ) : (
+                <>
+                  <AlertTriangle size={18} />
+                  Yes, Reset Everything
+                </>
+              )}
             </button>
           </div>
         </div>

@@ -5,6 +5,7 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
   query,
   orderBy,
   limit,
@@ -163,6 +164,24 @@ export const intelService = {
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'System_Config/intel_feed_config');
+    }
+  },
+
+  async deleteAllBriefings(): Promise<void> {
+    try {
+      const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+      const deletePromises = snapshot.docs.map((d) => deleteDoc(doc(db, COLLECTION_NAME, d.id)));
+      await Promise.all(deletePromises);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, COLLECTION_NAME);
+    }
+  },
+
+  async resetFeedConfig(): Promise<void> {
+    try {
+      await deleteDoc(doc(db, 'System_Config', 'intel_feed_config'));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'System_Config/intel_feed_config');
     }
   },
 

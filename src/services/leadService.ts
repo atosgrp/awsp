@@ -124,4 +124,14 @@ export const leadService = {
       handleFirestoreError(error, OperationType.DELETE, `${COLLECTION_NAME}/${id}`);
     }
   },
+
+  async deleteAllLeads(): Promise<void> {
+    try {
+      const snapshot = await getDocs(collection(db, COLLECTION_NAME));
+      const deletePromises = snapshot.docs.map((d) => deleteDoc(doc(db, COLLECTION_NAME, d.id)));
+      await Promise.all(deletePromises);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, COLLECTION_NAME);
+    }
+  },
 };
