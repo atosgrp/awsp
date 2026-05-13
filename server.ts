@@ -819,7 +819,7 @@ async function startServer() {
     // Multimodal badge/business-card contact extraction endpoint.
     // Accepts { base64Image: string, mimeType: string } and returns
     // { firstName, lastName, title, company, email, phone }.
-    app.post('/api/extract-contact', authenticate, limiter, async (req, res) => {
+    app.post('/api/extract-contact', limiter, authenticate, async (req, res) => {
         const { base64Image, mimeType } = req.body;
         if (!base64Image || !mimeType) {
             return res.status(400).json({ error: 'base64Image and mimeType are required' });
@@ -851,7 +851,7 @@ async function startServer() {
             });
 
             const text = result.text || '';
-            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```\n?$/i, '').trim();
             const parsed = JSON.parse(cleaned);
 
             res.json({
@@ -901,7 +901,7 @@ async function startServer() {
 
             const text = result.text || '';
             // Strip optional markdown code fences before parsing
-            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```$/i, '').trim();
+            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```\n?$/i, '').trim();
             const parsed = JSON.parse(cleaned);
             res.json({
                 verified: Boolean(parsed.verified),
