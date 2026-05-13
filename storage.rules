@@ -32,6 +32,12 @@ service firebase.storage {
       allow read: if isAuthenticated();
       allow write: if isAuthenticated();
     }
+
+    // Lead badge photos captured in the Networker feature
+    match /Lead_Badges/{allPaths=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
     
     // Default deny
     match /{allPaths=**} {
