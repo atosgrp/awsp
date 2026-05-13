@@ -5,7 +5,7 @@ import { Lead } from '../types';
 import { OperationType, handleFirestoreError } from '../lib/firestoreError';
 
 const COLLECTION_NAME = 'Next26_Leads';
-const EMPTY_BADGE_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+const FALLBACK_BADGE_DATA_URL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
 
 const resizeImage = (dataUrl: string, targetWidth: number, targetHeight: number): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -67,7 +67,7 @@ const processAndUploadBadge = async (
       `Badge upload failed for lead ${leadId}; saving with embedded thumbnail image fallback`,
       error,
     );
-    const fallbackImage = thumbnailDataUrl ?? EMPTY_BADGE_DATA_URL;
+    const fallbackImage = thumbnailDataUrl ?? FALLBACK_BADGE_DATA_URL;
     return { badgePhotoUrl: fallbackImage, badgeThumbnailUrl: fallbackImage };
   }
 };
