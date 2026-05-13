@@ -34,13 +34,18 @@ const processAndUploadBadge = async (
     return { badgePhotoUrl: dataUrl, badgeThumbnailUrl: dataUrl };
   }
   const thumbnailDataUrl = await resizeImage(dataUrl, 150, 150);
-  const originalRef = ref(storage, `Lead_Badges/${leadId}_original.jpg`);
-  const thumbnailRef = ref(storage, `Lead_Badges/${leadId}_thumb.jpg`);
-  await uploadString(originalRef, dataUrl, 'data_url');
-  await uploadString(thumbnailRef, thumbnailDataUrl, 'data_url');
-  const badgePhotoUrl = await getDownloadURL(originalRef);
-  const badgeThumbnailUrl = await getDownloadURL(thumbnailRef);
-  return { badgePhotoUrl, badgeThumbnailUrl };
+  try {
+    const originalRef = ref(storage, `Lead_Badges/${leadId}_original.jpg`);
+    const thumbnailRef = ref(storage, `Lead_Badges/${leadId}_thumb.jpg`);
+    await uploadString(originalRef, dataUrl, 'data_url');
+    await uploadString(thumbnailRef, thumbnailDataUrl, 'data_url');
+    const badgePhotoUrl = await getDownloadURL(originalRef);
+    const badgeThumbnailUrl = await getDownloadURL(thumbnailRef);
+    return { badgePhotoUrl, badgeThumbnailUrl };
+  } catch (error) {
+    console.warn('Badge upload failed; saving lead with local thumbnail fallback', error);
+    return { badgePhotoUrl: thumbnailDataUrl, badgeThumbnailUrl: thumbnailDataUrl };
+  }
 };
 
 export const leadService = {
