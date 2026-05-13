@@ -22,11 +22,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // --- 1. Initialize Genkit with Vertex AI (uses Application Default Credentials) ---
-const VERTEX_AI_LOCATION = 'us-central1';
+const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
 
 // FIREBASE_PROJECT_ID is required for both Vertex AI and Firebase Admin.
 // Validate early so the error is clear before any SDK initialisation.
-if (!process.env.FIREBASE_PROJECT_ID) {
+const projectId = process.env.FIREBASE_PROJECT_ID;
+if (!projectId) {
     throw new Error(
         '❌ Missing required environment variable: FIREBASE_PROJECT_ID. ' +
         'Set it in your environment or .env file (see .env.example).',
@@ -34,22 +35,21 @@ if (!process.env.FIREBASE_PROJECT_ID) {
 }
 
 const ai = genkit({
-    plugins: [vertexAI({ projectId: process.env.FIREBASE_PROJECT_ID, location: VERTEX_AI_LOCATION })],
+    plugins: [vertexAI({ projectId, location: VERTEX_AI_LOCATION })],
     model: 'vertexai/gemini-2.5-flash',
 });
 
 // GoogleGenAI instance for embeddings and direct generation via Vertex AI.
-const genkitAI = new GoogleGenAI({ vertexai: true, project: process.env.FIREBASE_PROJECT_ID, location: VERTEX_AI_LOCATION });
+const genkitAI = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
 
 // --- 2. Initialize Firebase Admin once at startup ---
-// FIREBASE_PROJECT_ID and FIREBASE_DATABASE_ID are required — no hardcoded fallbacks.
-const projectId = process.env.FIREBASE_PROJECT_ID;
+// FIREBASE_DATABASE_ID is required — no hardcoded fallbacks.
 const DB_ID = process.env.FIREBASE_DATABASE_ID;
 
-if (!projectId || !DB_ID) {
+if (!DB_ID) {
     throw new Error(
-        '❌ Missing required environment variables: FIREBASE_PROJECT_ID and/or FIREBASE_DATABASE_ID. ' +
-        'Set them in your environment or .env file (see .env.example).',
+        '❌ Missing required environment variable: FIREBASE_DATABASE_ID. ' +
+        'Set it in your environment or .env file (see .env.example).',
     );
 }
 
@@ -679,7 +679,7 @@ async function startServer() {
             status: 'ok',
             engine: 'Genkit/Atos-Go-Next',
             time: new Date().toISOString(),
-            vertexAIConfigured: !!process.env.FIREBASE_PROJECT_ID,
+            vertexAIProjectConfigured: !!process.env.FIREBASE_PROJECT_ID,
         };
         res.json(health);
     });
