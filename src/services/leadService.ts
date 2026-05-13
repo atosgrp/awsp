@@ -43,7 +43,7 @@ const processAndUploadBadge = async (
     const badgeThumbnailUrl = await getDownloadURL(thumbnailRef);
     return { badgePhotoUrl, badgeThumbnailUrl };
   } catch (error) {
-    console.warn('Badge upload failed; saving lead with local thumbnail fallback', error);
+    console.warn('Badge upload failed; saving lead with embedded thumbnail image fallback', error);
     return { badgePhotoUrl: thumbnailDataUrl, badgeThumbnailUrl: thumbnailDataUrl };
   }
 };
