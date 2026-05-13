@@ -47,7 +47,7 @@ const processAndUploadBadge = async (
     const badgeThumbnailUrl = await getDownloadURL(thumbnailRef);
     return { badgePhotoUrl, badgeThumbnailUrl };
   } catch (error) {
-    const cleanupTasks: Promise<unknown>[] = [];
+    const cleanupTasks: Promise<void>[] = [];
     if (originalUploaded) {
       cleanupTasks.push(deleteObject(originalRef));
     }
