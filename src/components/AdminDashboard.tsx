@@ -338,7 +338,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const handleResetApp = async () => {
     setIsResetting(true);
     try {
-      await Promise.all([
+      const results = await Promise.allSettled([
         demoService.resetAllRuns(),
         leadService.deleteAllLeads(),
         photoService.deleteAllPhotos(),
@@ -347,7 +347,8 @@ export default function AdminDashboard({ user }: { user: User }) {
         intelService.deleteAllBriefings(),
         intelService.resetFeedConfig(),
       ]);
-      // Refresh local state
+      const failures = results.filter((r) => r.status === 'rejected');
+      // Refresh local state regardless of partial failures
       const [demosData, runsData] = await Promise.all([
         demoService.getDemos(),
         demoService.getDemoRuns(user.role),
@@ -360,9 +361,13 @@ export default function AdminDashboard({ user }: { user: User }) {
       setIntelDomainWhitelist([]);
       setIntelRssFeedUrls([]);
       setShowResetModal(false);
+      if (failures.length > 0) {
+        const messages = failures.map((r) => (r as PromiseRejectedResult).reason?.message ?? 'Unknown error');
+        alert(`Reset completed with ${failures.length} error(s). Some data may not have been cleared.\n\n${messages.join('\n')}`);
+      }
     } catch (error: any) {
       console.error('App reset failed:', error);
-      alert(error.message || 'Reset failed. Some data may not have been cleared.');
+      alert(error.message || 'Reset failed. Please try again.');
     } finally {
       setIsResetting(false);
     }
@@ -608,7 +613,8 @@ export default function AdminDashboard({ user }: { user: User }) {
             <p className="text-[#5F6368] mt-2">Manage Atos Go Next content and metrics</p>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
-            <div className="bg-white border border-[#DADCE0] rounded-full p-1 flex overflow-x-auto no-scrollbar w-full sm:w-auto">              <button
+            <div className="bg-white border border-[#DADCE0] rounded-full p-1 flex overflow-x-auto no-scrollbar w-full sm:w-auto">
+              <button
                 onClick={() => setView('demos')}
                 className={`px-6 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
                   view === 'demos' ? 'bg-[#0066A1] text-white shadow-md' : 'text-[#5F6368] hover:bg-[#F1F3F4]'
