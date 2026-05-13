@@ -33,12 +33,13 @@ const processAndUploadBadge = async (
   if (!dataUrl.startsWith('data:image')) {
     return { badgePhotoUrl: dataUrl, badgeThumbnailUrl: dataUrl };
   }
-  const thumbnailDataUrl = await resizeImage(dataUrl, 150, 150);
   const originalRef = ref(storage, `Lead_Badges/${leadId}_original.jpg`);
   const thumbnailRef = ref(storage, `Lead_Badges/${leadId}_thumb.jpg`);
   let originalUploaded = false;
   let thumbnailUploaded = false;
+  let thumbnailDataUrl: string | null = null;
   try {
+    thumbnailDataUrl = await resizeImage(dataUrl, 150, 150);
     await uploadString(originalRef, dataUrl, 'data_url');
     originalUploaded = true;
     await uploadString(thumbnailRef, thumbnailDataUrl, 'data_url');
@@ -65,7 +66,8 @@ const processAndUploadBadge = async (
       `Badge upload failed for lead ${leadId}; saving with embedded thumbnail image fallback`,
       error,
     );
-    return { badgePhotoUrl: thumbnailDataUrl, badgeThumbnailUrl: thumbnailDataUrl };
+    const fallbackImage = thumbnailDataUrl ?? '';
+    return { badgePhotoUrl: fallbackImage, badgeThumbnailUrl: fallbackImage };
   }
 };
 
