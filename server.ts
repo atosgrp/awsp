@@ -102,6 +102,8 @@ const BOOTSTRAP_ADMIN_EMAILS = ['rob.duffy@atos.net', 'rob.duffy@eviden.com'];
 // --- In-memory response cache (keyed by prompt hash, 5-minute TTL) ---
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const responseCache = new Map<string, { text: string; expiresAt: number }>();
+const stripMarkdownCodeFences = (text: string): string =>
+    text.replace(/^```[a-z]*\n?/i, '').replace(/```\n?$/i, '').trim();
 
 function getCacheKey(prompt: string): string {
     return createHash('sha256').update(prompt).digest('hex');
@@ -851,7 +853,7 @@ async function startServer() {
             });
 
             const text = result.text || '';
-            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```\n?$/i, '').trim();
+            const cleaned = stripMarkdownCodeFences(text);
             const parsed = JSON.parse(cleaned);
 
             res.json({
@@ -901,7 +903,7 @@ async function startServer() {
 
             const text = result.text || '';
             // Strip optional markdown code fences before parsing
-            const cleaned = text.replace(/^```[a-z]*\n?/i, '').replace(/```\n?$/i, '').trim();
+            const cleaned = stripMarkdownCodeFences(text);
             const parsed = JSON.parse(cleaned);
             res.json({
                 verified: Boolean(parsed.verified),
