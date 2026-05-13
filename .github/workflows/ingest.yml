@@ -35,8 +35,9 @@ jobs:
 
       - name: Run Ingestion Worker
         env:
-          GOOGLE_GENAI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_GENAI_API_KEY: ${{ secrets.GOOGLE_GENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           FIREBASE_PROJECT_ID: supple-century-492713-e9
           FIREBASE_DATABASE_ID: ai-studio-d0b7bf10-959e-4831-849d-f5e8e98356f5
           WORKER_SECRET: ${{ secrets.WORKER_SECRET }}
-        run: npx tsx src/scripts/syncDocsWorker.ts
+        run: npx tsx src/scripts/ingestNewsWorker.ts

@@ -13,8 +13,8 @@ import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
 import { googleAI } from '@genkit-ai/google-genai';
 import { GoogleGenAI, Modality } from '@google/genai';
-import { XMLParser } from 'fast-xml-parser';
 import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './src/lib/embeddingConfig.js';
+import { NEWS_INGEST_INTERVAL_MS, runNewsFeedIngestion } from './src/lib/newsFeedIngestion.js';
 
 dotenv.config();
 
@@ -195,227 +195,15 @@ const atosGoNextFlow = ai.defineFlow(
     }
 );
 
-// --- RSS-based Ingestion (runs in-process, called by /api/internal/trigger-ingest) ---
-const DEFAULT_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
-const NEWS_INGEST_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
-
 // -----------------------------------------------------------------------
 // Prompt Version Constants
 // Bump version strings when prompts are intentionally changed to force
 // regeneration of persisted AI artifacts on the next ingestion/schedule run.
 // -----------------------------------------------------------------------
-const ENRICH_PROMPT_VERSION = 'v1';
 const AUDIO_SCRIPT_PROMPT_VERSION = 'v1';
 
-// Field-length limits — match the Firestore security rules and briefingSchema.ts.
-const FIELD_LIMITS: Record<string, number> = {
-    title: 199,
-    summary: 999,
-    atos_strategic_value: 1999,
-    outreach_icebreaker_text: 999,
-    url: 499,
-    urlHash: 99,
-};
-
-function sanitiseBriefing(raw: Record<string, unknown>): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...raw };
-    // Strip the legacy workerSecret — Admin SDK bypasses Firestore rules entirely.
-    delete out['workerSecret'];
-    for (const [field, max] of Object.entries(FIELD_LIMITS)) {
-        if (typeof out[field] === 'string') {
-            out[field] = (out[field] as string).substring(0, max);
-        }
-    }
-    if (Array.isArray(out['embedding']) && (out['embedding'] as number[]).length === 0) {
-        delete out['embedding'];
-    }
-    return out;
-}
-
-// XML parser for RSS feeds — handles CDATA, nested elements, and encoding edge cases
-// that the previous regex-based approach could silently misparse.
-const xmlParser = new XMLParser({
-    ignoreAttributes: false,
-    cdataPropName: '__cdata',
-    parseTagValue: false,
-});
-
 async function runIngestion(): Promise<void> {
-    console.log('🔄 Starting RSS ingestion...');
-
-    // 1. Read admin-defined search query and domain whitelist from Firestore (fall back to default)
-    let searchQuery = DEFAULT_SEARCH_QUERY;
-    let domainWhitelist: string[] = [];
-    try {
-        const configDoc = await db.collection('System_Config').doc('intel_feed_config').get();
-        if (configDoc.exists) {
-            const saved = configDoc.data()?.searchQuery;
-            if (typeof saved === 'string' && saved.trim()) {
-                searchQuery = saved.trim();
-            }
-            const savedWhitelist = configDoc.data()?.domainWhitelist;
-            if (Array.isArray(savedWhitelist)) {
-                domainWhitelist = savedWhitelist.filter((d: unknown) => typeof d === 'string' && d.trim());
-            }
-        }
-    } catch (e: any) {
-        console.warn('⚠️  Could not read intel_feed_config (using default):', e.message);
-    }
-
-    // 2. Build RSS URL and fetch feed
-    const rssUrl =
-        `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=en-US&gl=US&ceid=US:en`;
-    console.log(`📡 Fetching RSS: ${rssUrl}`);
-
-    let rssXml = '';
-    try {
-        const rssRes = await fetch(rssUrl, {
-            headers: { 'User-Agent': 'Atos-Go-Next-Intel/1.0' },
-        });
-        if (!rssRes.ok) throw new Error(`RSS fetch failed: ${rssRes.status} ${rssRes.statusText}`);
-        rssXml = await rssRes.text();
-    } catch (e: any) {
-        console.error('❌ RSS fetch error:', e.message);
-        return;
-    }
-
-    // 3. Parse RSS items using fast-xml-parser
-    const items: { title: string; url: string; pubDate: string; sourceUrl: string }[] = [];
-    try {
-        const parsed = xmlParser.parse(rssXml);
-        const rawItems: any[] = parsed?.rss?.channel?.item ?? [];
-        const itemArray = Array.isArray(rawItems) ? rawItems : [rawItems];
-        for (const entry of itemArray) {
-            const title = (entry.title?.__cdata ?? entry.title ?? '').trim();
-            // Google News RSS puts the article URL in the <link> tag (text node after <guid>).
-            const url = (entry.link ?? entry.guid?.['#text'] ?? '').trim();
-            const pubDate = (entry.pubDate ?? '').trim();
-            // <source url="https://publisher.com"> carries the actual publisher domain.
-            // fast-xml-parser exposes attributes with the '@_' prefix when ignoreAttributes is false.
-            const sourceUrl = (entry.source?.['@_url'] ?? '').trim();
-            if (title && url) items.push({ title, url, pubDate, sourceUrl });
-        }
-    } catch (e: any) {
-        console.error('❌ RSS XML parsing error:', e.message);
-        return;
-    }
-    console.log(`📰 Found ${items.length} RSS articles.`);
-
-    // 4. Filter by domain whitelist (if configured).
-    // Google News RSS item URLs are Google redirect URLs (hostname = news.google.com), so
-    // the whitelist must be checked against the publisher domain from <source url="...">.
-    const filteredItems = domainWhitelist.length === 0 ? items : items.filter(item => {
-        try {
-            if (!item.sourceUrl) return false;
-            const sourceHostname = new URL(item.sourceUrl).hostname.toLowerCase();
-            return domainWhitelist.some(d =>
-                sourceHostname === d || sourceHostname.endsWith(`.${d}`)
-            );
-        } catch {
-            console.warn(`⚠️  Could not parse sourceUrl for whitelist check: "${item.sourceUrl}" (title: "${item.title}")`);
-            return false;
-        }
-    });
-    if (domainWhitelist.length > 0) {
-        console.log(`🔍 After domain whitelist filter: ${filteredItems.length}/${items.length} articles kept (allowed: ${domainWhitelist.join(', ')}).`);
-    }
-
-    // 5. Load doc titles for enrichment context (non-fatal)
-    let docContext: { id: string; title: string }[] = [];
-    try {
-        const docsSnap = await db.collection('Next26_Knowledge').get();
-        docContext = docsSnap.docs.map(d => ({ id: d.id, title: d.data().title }));
-    } catch (e: any) {
-        console.warn('⚠️  Could not read Next26_Knowledge for context:', e.message);
-    }
-
-    // 6. Process each article
-    for (const item of filteredItems.slice(0, 10)) {
-        const urlHash = createHash('md5').update(item.url).digest('hex');
-
-        // Deduplication check
-        const existing = await db.collection('Live_Briefing_Feed')
-            .where('urlHash', '==', urlHash)
-            .limit(1)
-            .get();
-        if (!existing.empty) {
-            console.log(`⏭️  Skipping duplicate: ${item.title}`);
-            continue;
-        }
-
-        // Enrich with Gemini (text-only, no grounding)
-        console.log(`✨ Enriching: ${item.title}`);
-        let enriched: {
-            summary: string;
-            atos_strategic_value: string;
-            outreach_icebreaker_text: string;
-        };
-        try {
-            const enrichPrompt = [
-                `You are an Atos strategy expert. Enrich the following news article for the Atos Go-Next app.`,
-                `Article title: "${item.title}"`,
-                `Article URL: ${item.url}`,
-                `Atos document titles for context: ${docContext.map(d => d.title).join(', ')}`,
-                ``,
-                `Return ONLY a JSON object (no markdown) with these exact keys:`,
-                `- summary: A 1-2 sentence plain-English summary of the article.`,
-                `- atos_strategic_value: 2-3 sentences on the direct value-add for Atos and its clients (Data Analytics, Cloud Infrastructure, Cybersecurity, GenAI).`,
-                `- outreach_icebreaker_text: One professional sentence usable as a follow-up email opener. Use the placeholder [Area of Interest].`,
-            ].join('\n');
-
-            const enrichResult = await genkitAI.models.generateContent({
-                model: 'gemini-2.5-flash',
-                contents: [{ role: 'user', parts: [{ text: enrichPrompt }] }],
-                config: { responseMimeType: 'application/json' },
-            });
-
-            enriched = JSON.parse(enrichResult.text || '{}');
-        } catch (e: any) {
-            console.warn(`⚠️  Enrichment failed for "${item.title}", using defaults:`, e.message);
-            enriched = {
-                summary: item.title,
-                atos_strategic_value: 'Pending enrichment.',
-                outreach_icebreaker_text: 'I noticed this news and thought it might interest you.',
-            };
-        }
-
-        // Embed for vector search
-        let embedding: number[] = [];
-        try {
-            const fullText = `${item.title} ${enriched.summary} ${enriched.atos_strategic_value}`;
-            const embedResult = await genkitAI.models.embedContent({
-                model: EMBEDDING_MODEL,
-                contents: [fullText],
-                config: { outputDimensionality: EMBEDDING_DIMENSIONS },
-            });
-            embedding = embedResult.embeddings[0].values;
-        } catch (e: any) {
-            console.warn('⚠️  Embedding failed:', e.message);
-        }
-
-        const now = Date.now();
-        const docId = `update-${now}-${urlHash.substring(0, 8)}`;
-        const briefing = sanitiseBriefing({
-            title: item.title,
-            summary: enriched.summary,
-            atos_strategic_value: enriched.atos_strategic_value,
-            outreach_icebreaker_text: enriched.outreach_icebreaker_text,
-            url: item.url,
-            urlHash,
-            timestamp: now,
-            sort_key: now,
-            published_at: item.pubDate || new Date().toISOString(),
-            status: 'active',
-            isVerified: false,
-            enrichPromptVersion: ENRICH_PROMPT_VERSION,
-            ...(embedding.length > 0 ? { embedding } : {}),
-        });
-
-        await db.collection('Live_Briefing_Feed').doc(docId).set(briefing);
-        console.log(`✅ Saved: ${item.title}`);
-    }
-
-    console.log('✅ Ingestion complete.');
+    await runNewsFeedIngestion({ db, ai: genkitAI });
 }
 
 // -----------------------------------------------------------------------

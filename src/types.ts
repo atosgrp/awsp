@@ -136,6 +136,9 @@ export interface LiveBriefing {
   summary: string;
   url: string;
   relevantDocId?: string;
+  sourceName?: string;
+  sourceDomain?: string;
+  ingestSourceLabel?: string;
   atos_strategic_value: string;
   outreach_icebreaker_text: string;
   timestamp: number;
@@ -145,4 +148,10 @@ export interface LiveBriefing {
   isVerified?: boolean;
   embedding?: number[];
   urlHash?: string;
+}
+
+export interface IntelFeedConfig {
+  searchQuery: string;
+  domainWhitelist: string[];
+  rssFeedUrls: string[];
 }
