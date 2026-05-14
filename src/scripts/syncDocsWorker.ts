@@ -59,6 +59,11 @@ const projectId = process.env.FIREBASE_PROJECT_ID || projectIdFromConfig;
 const dbId = process.env.FIREBASE_DATABASE_ID || dbIdFromConfig;
 const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
 
+if (!projectId) {
+  console.error('❌ Could not resolve FIREBASE_PROJECT_ID from env or firebase-applet-config.json.');
+  process.exit(1);
+}
+
 if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
   let privateKey = process.env.FIREBASE_PRIVATE_KEY;
   if (privateKey.startsWith('"') && privateKey.endsWith('"')) {

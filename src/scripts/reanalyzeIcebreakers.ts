@@ -31,6 +31,11 @@ if (fs.existsSync(configFilePath)) {
 const projectId = process.env.FIREBASE_PROJECT_ID || projectIdFromConfig;
 const dbId = process.env.FIREBASE_DATABASE_ID || dbIdFromConfig;
 
+if (!projectId) {
+  console.error('❌ Could not resolve FIREBASE_PROJECT_ID from env or firebase-applet-config.json.');
+  process.exit(1);
+}
+
 if (process.env.FIREBASE_PRIVATE_KEY) {
   let privateKey = process.env.FIREBASE_PRIVATE_KEY;
   if (privateKey.startsWith('"') && privateKey.endsWith('"')) {
