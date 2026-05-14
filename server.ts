@@ -13,6 +13,7 @@ import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
 import { vertexAI } from '@genkit-ai/vertexai';
 import { GoogleGenAI, Modality } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
 import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './src/lib/embeddingConfig.js';
 import { NEWS_INGEST_INTERVAL_MS, runNewsFeedIngestion } from './src/lib/newsFeedIngestion.js';
 
@@ -21,19 +22,24 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// --- 1. Initialize Genkit with Vertex AI (uses Application Default Credentials) ---
+// --- 1. Validate all required env vars before any SDK initialisation ---
+// Fail fast and deterministically; avoids partial initialisation side-effects.
 const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
-
-// FIREBASE_PROJECT_ID is required for both Vertex AI and Firebase Admin.
-// Validate early so the error is clear before any SDK initialisation.
 const projectId = process.env.FIREBASE_PROJECT_ID;
-if (!projectId) {
+const DB_ID = process.env.FIREBASE_DATABASE_ID;
+
+if (!projectId || !DB_ID) {
+    const missing = [
+        !projectId && 'FIREBASE_PROJECT_ID',
+        !DB_ID     && 'FIREBASE_DATABASE_ID',
+    ].filter(Boolean).join(', ');
     throw new Error(
-        '❌ Missing required environment variable: FIREBASE_PROJECT_ID. ' +
-        'Set it in your environment or .env file (see .env.example).',
+        `❌ Missing required environment variable(s): ${missing}. ` +
+        'Set them in your environment or .env file (see .env.example).',
     );
 }
 
+// --- 2. Initialize Genkit with Vertex AI (uses Application Default Credentials) ---
 const ai = genkit({
     plugins: [vertexAI({ projectId, location: VERTEX_AI_LOCATION })],
     model: 'vertexai/gemini-2.5-flash',
@@ -42,17 +48,7 @@ const ai = genkit({
 // GoogleGenAI instance for embeddings and direct generation via Vertex AI.
 const genkitAI = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
 
-// --- 2. Initialize Firebase Admin once at startup ---
-// FIREBASE_DATABASE_ID is required — no hardcoded fallbacks.
-const DB_ID = process.env.FIREBASE_DATABASE_ID;
-
-if (!DB_ID) {
-    throw new Error(
-        '❌ Missing required environment variable: FIREBASE_DATABASE_ID. ' +
-        'Set it in your environment or .env file (see .env.example).',
-    );
-}
-
+// --- 3. Initialize Firebase Admin once at startup ---
 let db: ReturnType<typeof getFirestore>;
 try {
     console.log(`🚀 Initializing Firebase for Project: ${projectId}, DB: ${DB_ID}`);
@@ -674,12 +670,20 @@ async function startServer() {
         });
     });
 
-    app.get('/api/health', (req, res) => {
+    app.get('/api/health', async (req, res) => {
+        let vertexAIAdcAvailable = false;
+        try {
+            const auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' });
+            await auth.getAccessToken();
+            vertexAIAdcAvailable = true;
+        } catch (err: any) {
+            console.warn('ADC check failed:', err?.message);
+        }
         const health: Record<string, unknown> = {
             status: 'ok',
             engine: 'Genkit/Atos-Go-Next',
             time: new Date().toISOString(),
-            vertexAIProjectConfigured: !!process.env.FIREBASE_PROJECT_ID,
+            vertexAIAdcAvailable,
         };
         res.json(health);
     });
