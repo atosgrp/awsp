@@ -50,7 +50,8 @@ if (process.env.FIREBASE_PRIVATE_KEY) {
 }
 
 const db = getFirestore(undefined, dbId);
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
+const ai = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
 
 async function reanalyzeIcebreakers() {
   console.log('Fetching all Live Briefing Feed items...');

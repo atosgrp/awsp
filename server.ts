@@ -48,6 +48,17 @@ const ai = genkit({
 // GoogleGenAI instance for embeddings and direct generation via Vertex AI.
 const genkitAI = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
 
+// Module-level GoogleAuth instance for ADC health checks.
+// Shared across requests; result cached with a 60-second TTL to avoid
+// triggering a metadata-server / STS round-trip on every health poll.
+// adcCheckPromise serialises concurrent checks so at most one token fetch
+// is in-flight at any time.
+const adcHealthAuth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+let adcCachedResult = false;
+let adcCacheExpiry = 0;
+let adcCheckPromise: Promise<boolean> | null = null;
+const ADC_CACHE_TTL_MS = 60_000;
+
 // --- 3. Initialize Firebase Admin once at startup ---
 let db: ReturnType<typeof getFirestore>;
 try {
@@ -671,19 +682,31 @@ async function startServer() {
     });
 
     app.get('/api/health', async (req, res) => {
-        let vertexAIAdcAvailable = false;
-        try {
-            const auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' });
-            await auth.getAccessToken();
-            vertexAIAdcAvailable = true;
-        } catch (err: any) {
-            console.warn('ADC check failed:', err?.message);
+        const now = Date.now();
+        if (now > adcCacheExpiry) {
+            if (!adcCheckPromise) {
+                adcCheckPromise = adcHealthAuth.getAccessToken()
+                    .then(() => {
+                        adcCachedResult = true;
+                        return true;
+                    })
+                    .catch((err: any) => {
+                        console.warn('ADC check failed:', err?.message);
+                        adcCachedResult = false;
+                        return false;
+                    })
+                    .finally(() => {
+                        adcCacheExpiry = Date.now() + ADC_CACHE_TTL_MS;
+                        adcCheckPromise = null;
+                    });
+            }
+            await adcCheckPromise;
         }
         const health: Record<string, unknown> = {
             status: 'ok',
             engine: 'Genkit/Atos-Go-Next',
             time: new Date().toISOString(),
-            vertexAIAdcAvailable,
+            vertexAIAdcAvailable: adcCachedResult,
         };
         res.json(health);
     });

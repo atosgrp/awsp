@@ -7,8 +7,10 @@
  * (e.g., as part of a Cloud Scheduler job or local admin task) whenever the
  * Next26_Knowledge collection changes.
  *
+ * Uses Vertex AI + Application Default Credentials (ADC). No API key required.
+ *
  * Usage:
- *   GOOGLE_GENAI_API_KEY=xxx FIREBASE_PROJECT_ID=xxx \
+ *   FIREBASE_PROJECT_ID=xxx \
  *     npx tsx src/scripts/syncDocsWorker.ts
  */
 
@@ -55,6 +57,7 @@ if (fs.existsSync(configFilePath)) {
 
 const projectId = process.env.FIREBASE_PROJECT_ID || projectIdFromConfig;
 const dbId = process.env.FIREBASE_DATABASE_ID || dbIdFromConfig;
+const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
 
 if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
   let privateKey = process.env.FIREBASE_PRIVATE_KEY;
@@ -76,17 +79,10 @@ if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
 const db = getFirestore(undefined, dbId);
 
 // ---------------------------------------------------------------------------
-// Gemini client
+// Gemini client — Vertex AI + Application Default Credentials (no API key)
 // ---------------------------------------------------------------------------
 
-const GEMINI_API_KEY = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
-
-if (!GEMINI_API_KEY) {
-  console.error('❌ Missing Gemini API key. Set GOOGLE_GENAI_API_KEY (preferred) or GEMINI_API_KEY.');
-  process.exit(1);
-}
-
-const ai = new GoogleGenAI({ apiKey: GEMINI_API_KEY });
+const ai = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
 
 // EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
 // src/lib/embeddingConfig.ts — single source of truth shared with server.ts.
@@ -230,12 +226,7 @@ async function runSync() {
     console.log('Sync completed successfully.');
     process.exit(0);
   } catch (error: any) {
-    const message = error.message || String(error);
-    if (message.includes('API key expired')) {
-      console.error('CRITICAL: Gemini API key has expired. Please update it in the AI Studio Settings.');
-    } else {
-      console.error('Sync failed:', error);
-    }
+    console.error('Sync failed:', error);
     process.exit(1);
   }
 }

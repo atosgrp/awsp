@@ -12,6 +12,8 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
+
 const configFilePath = path.resolve(__dirname, '../../firebase-applet-config.json');
 let projectIdFromConfig: string | undefined;
 let dbIdFromConfig: string | undefined;
@@ -49,12 +51,9 @@ if (process.env.FIREBASE_PRIVATE_KEY && process.env.FIREBASE_CLIENT_EMAIL) {
 }
 
 const db = getFirestore(undefined, dbId);
-const geminiApiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
-const ai = geminiApiKey ? new GoogleGenAI({ apiKey: geminiApiKey }) : null;
 
-if (!ai) {
-  console.warn('⚠️ Missing Gemini API key. Continuing with RSS-only ingestion and default summaries.');
-}
+// Use Vertex AI + Application Default Credentials for AI enrichment/embedding.
+const ai = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
 
 async function main() {
   try {
