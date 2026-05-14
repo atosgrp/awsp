@@ -11,8 +11,9 @@ import rateLimit from 'express-rate-limit';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { genkit, z } from 'genkit';
-import { googleAI } from '@genkit-ai/google-genai';
+import { vertexAI } from '@genkit-ai/vertexai';
 import { GoogleGenAI, Modality } from '@google/genai';
+import { GoogleAuth } from 'google-auth-library';
 import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from './src/lib/embeddingConfig.js';
 import { NEWS_INGEST_INTERVAL_MS, runNewsFeedIngestion } from './src/lib/newsFeedIngestion.js';
 
@@ -21,54 +22,44 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// --- 1. Initialize Genkit ---
-// Debug: log which environment variables are present (without exposing values).
-// Only runs outside of production to avoid noisy logs in deployed environments.
-if (process.env.NODE_ENV !== 'production') {
-    console.log('🔑 GOOGLE_GENAI_API_KEY:', process.env.GOOGLE_GENAI_API_KEY ? '✅ Set' : '❌ Missing');
-    console.log('🔑 GEMINI_API_KEY:', process.env.GEMINI_API_KEY ? '✅ Set' : '❌ Missing');
-}
-
-// GOOGLE_GENAI_API_KEY is the primary key; GEMINI_API_KEY is accepted as a fallback.
-const apiKey = process.env.GOOGLE_GENAI_API_KEY || process.env.GEMINI_API_KEY;
-// Track which env var supplied the key so the health endpoint can report it.
-const geminiKeySource = process.env.GOOGLE_GENAI_API_KEY
-    ? 'GOOGLE_GENAI_API_KEY'
-    : process.env.GEMINI_API_KEY
-        ? 'GEMINI_API_KEY'
-        : null;
-
-// Validate that the API key exists before attempting to initialize Genkit.
-// Without this check, googleAI({ apiKey: undefined }) causes the cryptic
-// "Cannot convert undefined or null to object" error at runtime.
-if (!apiKey) {
-    throw new Error(
-        '❌ Missing Gemini API key. Set GOOGLE_GENAI_API_KEY (preferred) or GEMINI_API_KEY ' +
-        'in your environment variables or .env file.'
-    );
-}
-
-const ai = genkit({
-    plugins: [googleAI({ apiKey })],
-    model: 'googleai/gemini-2.5-flash',
-});
-
-// GoogleGenAI instance for embeddings and direct generation.
-// gemini-embedding-001 is available on the default v1beta endpoint.
-const genkitAI = new GoogleGenAI({ apiKey });
-
-// --- 2. Initialize Firebase Admin once at startup ---
-// FIREBASE_PROJECT_ID and FIREBASE_DATABASE_ID are required — no hardcoded fallbacks.
+// --- 1. Validate all required env vars before any SDK initialisation ---
+// Fail fast and deterministically; avoids partial initialisation side-effects.
+const VERTEX_AI_LOCATION = process.env.VERTEX_AI_LOCATION || 'us-central1';
 const projectId = process.env.FIREBASE_PROJECT_ID;
 const DB_ID = process.env.FIREBASE_DATABASE_ID;
 
 if (!projectId || !DB_ID) {
+    const missing = [
+        !projectId && 'FIREBASE_PROJECT_ID',
+        !DB_ID     && 'FIREBASE_DATABASE_ID',
+    ].filter(Boolean).join(', ');
     throw new Error(
-        '❌ Missing required environment variables: FIREBASE_PROJECT_ID and/or FIREBASE_DATABASE_ID. ' +
+        `❌ Missing required environment variable(s): ${missing}. ` +
         'Set them in your environment or .env file (see .env.example).',
     );
 }
 
+// --- 2. Initialize Genkit with Vertex AI (uses Application Default Credentials) ---
+const ai = genkit({
+    plugins: [vertexAI({ projectId, location: VERTEX_AI_LOCATION })],
+    model: 'vertexai/gemini-2.5-flash',
+});
+
+// GoogleGenAI instance for embeddings and direct generation via Vertex AI.
+const genkitAI = new GoogleGenAI({ vertexai: true, project: projectId, location: VERTEX_AI_LOCATION });
+
+// Module-level GoogleAuth instance for ADC health checks.
+// Shared across requests; result cached with a 60-second TTL to avoid
+// triggering a metadata-server / STS round-trip on every health poll.
+// adcCheckPromise serialises concurrent checks so at most one token fetch
+// is in-flight at any time.
+const adcHealthAuth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+let adcCachedResult = false;
+let adcCacheExpiry = 0;
+let adcCheckPromise: Promise<boolean> | null = null;
+const ADC_CACHE_TTL_MS = 60_000;
+
+// --- 3. Initialize Firebase Admin once at startup ---
 let db: ReturnType<typeof getFirestore>;
 try {
     console.log(`🚀 Initializing Firebase for Project: ${projectId}, DB: ${DB_ID}`);
@@ -116,7 +107,7 @@ const MAX_CONTEXT_CHARS = 7500;
 
 // EMBEDDING_MODEL and EMBEDDING_DIMENSIONS are imported from
 // src/lib/embeddingConfig.ts — single source of truth shared with
-// syncDocsWorker.ts. Use the plain model name (no 'googleai/' prefix) because
+// syncDocsWorker.ts. Use the plain model name (no 'vertexai/' prefix) because
 // we call the GoogleGenAI SDK directly rather than routing through Genkit.
 
 // --- 3. Define AI Flow (RAG with Vector Search) ---
@@ -157,12 +148,10 @@ const atosGoNextFlow = ai.defineFlow(
                 contextText = contextText.substring(0, MAX_CONTEXT_CHARS);
             }
 
-            // Using gemini-2.5-flash to avoid 404 errors on older endpoints.
-            // When a Context Cache is available, pass it so Gemini bills the
-            // knowledge-corpus tokens at the cached-token rate (~75% cheaper).
+            // Using gemini-2.5-flash via Vertex AI.
             const ragConfig: Record<string, unknown> = { temperature: 0.3 };
             const llmResponse = await ai.generate({
-                model: 'googleai/gemini-2.5-flash',
+                model: 'vertexai/gemini-2.5-flash',
                 prompt: `
                   You are an Atos strategy expert. Use the following context to answer the question accurately.
                   CONTEXT: ${contextText || "No matching documents found."} 
@@ -692,17 +681,33 @@ async function startServer() {
         });
     });
 
-    app.get('/api/health', (req, res) => {
+    app.get('/api/health', async (req, res) => {
+        const now = Date.now();
+        if (now > adcCacheExpiry) {
+            if (!adcCheckPromise) {
+                adcCheckPromise = adcHealthAuth.getAccessToken()
+                    .then(() => {
+                        adcCachedResult = true;
+                        return true;
+                    })
+                    .catch((err: any) => {
+                        console.warn('ADC check failed:', err?.message);
+                        adcCachedResult = false;
+                        return false;
+                    })
+                    .finally(() => {
+                        adcCacheExpiry = Date.now() + ADC_CACHE_TTL_MS;
+                        adcCheckPromise = null;
+                    });
+            }
+            await adcCheckPromise;
+        }
         const health: Record<string, unknown> = {
             status: 'ok',
             engine: 'Genkit/Atos-Go-Next',
             time: new Date().toISOString(),
-            geminiKeyConfigured: !!apiKey,
+            vertexAIAdcAvailable: adcCachedResult,
         };
-        // In non-production environments also reveal which env var supplied the key.
-        if (process.env.NODE_ENV !== 'production') {
-            health.geminiKeySource = geminiKeySource ?? 'none';
-        }
         res.json(health);
     });
 
@@ -758,7 +763,7 @@ async function startServer() {
 
         try {
             const llmResponse = await ai.generate({
-                model: 'googleai/gemini-2.5-flash',
+                model: 'vertexai/gemini-2.5-flash',
                 prompt,
                 config: { temperature: 0.7 },
             });
@@ -804,7 +809,7 @@ async function startServer() {
                 const genConfig: Record<string, unknown> = { temperature: 0.7 };
                 if (expectJson) genConfig.responseMimeType = 'application/json';
                 const llmResponse = await ai.generate({
-                    model: 'googleai/gemini-2.5-flash',
+                    model: 'vertexai/gemini-2.5-flash',
                     prompt,
                     config: genConfig,
                 });
