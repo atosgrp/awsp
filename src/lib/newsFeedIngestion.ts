@@ -184,11 +184,11 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         title,
         url,
         pubDate: extractText(entry.pubDate) || extractText(entry.published) || extractText(entry.updated),
-        summary: stripHtml(
-          extractText(entry.description) ||
-          extractText(entry.summary) ||
-          extractText(entry['content:encoded'])
-        ) || title,
+        summary:
+          stripHtml(extractText(entry.description)) ||
+          stripHtml(extractText(entry.summary)) ||
+          stripHtml(extractText(entry['content:encoded'])) ||
+          title,
         sourceUrl,
         sourceName: extractText(entry.source) || feedTitle,
         feedSourceLabel: source.label,
@@ -207,7 +207,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         title,
         url,
         pubDate: extractText(entry.published) || extractText(entry.updated),
-        summary: stripHtml(extractText(entry.summary) || extractText(entry.content)) || title,
+        summary: stripHtml(extractText(entry.summary)) || stripHtml(extractText(entry.content)) || title,
         sourceUrl: url,
         sourceName: extractText(entry.author) || feedTitle,
         feedSourceLabel: source.label,
