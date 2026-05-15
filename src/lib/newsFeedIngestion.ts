@@ -77,8 +77,15 @@ function decodeNumericEntity(codePoint: number): string {
   return '';
 }
 
+function decodeAmpersandEntities(s: string): string {
+  return s
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
 function stripHtml(html: string): string {
-  return html
+  let s = html
     .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&lt;/gi, '<')
@@ -86,17 +93,13 @@ function stripHtml(html: string): string {
     .replace(/&quot;/gi, '"')
     .replace(/&#x27;|&#39;/gi, "'")
     .replace(/&#(\d+);/g, (_, code) => decodeNumericEntity(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeNumericEntity(parseInt(hex, 16)))
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeNumericEntity(parseInt(hex, 16)));
+  // Two bounded decode+strip passes handle up to triple-escaped tags
+  // e.g. &amp;lt;b&amp;gt; and &amp;amp;lt;b&amp;amp;gt;
+  for (let i = 0; i < 2; i++) {
+    s = decodeAmpersandEntities(s).replace(/<[a-zA-Z\/!?][^>]*>/g, ' ');
+  }
+  return s.replace(/\s{2,}/g, ' ').trim();
 }
 
 function extractText(value: unknown): string {
