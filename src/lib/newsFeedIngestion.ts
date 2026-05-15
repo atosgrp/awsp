@@ -91,6 +91,10 @@ function stripHtml(html: string): string {
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
