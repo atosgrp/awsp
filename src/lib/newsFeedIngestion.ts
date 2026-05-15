@@ -70,6 +70,13 @@ function asArray<T>(value: T | T[] | undefined): T[] {
   return value ? [value] : [];
 }
 
+function decodeNumericEntity(codePoint: number): string {
+  if (codePoint >= 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff)) {
+    return String.fromCodePoint(codePoint);
+  }
+  return '';
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
@@ -78,8 +85,8 @@ function stripHtml(html: string): string {
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#x27;|&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, code) => decodeNumericEntity(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeNumericEntity(parseInt(hex, 16)))
     .replace(/&amp;/gi, '&')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -177,11 +184,11 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         title,
         url,
         pubDate: extractText(entry.pubDate) || extractText(entry.published) || extractText(entry.updated),
-        summary:
-          stripHtml(extractText(entry.description) ||
+        summary: stripHtml(
+          extractText(entry.description) ||
           extractText(entry.summary) ||
-          extractText(entry['content:encoded']) ||
-          title),
+          extractText(entry['content:encoded'])
+        ) || title,
         sourceUrl,
         sourceName: extractText(entry.source) || feedTitle,
         feedSourceLabel: source.label,
@@ -200,7 +207,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         title,
         url,
         pubDate: extractText(entry.published) || extractText(entry.updated),
-        summary: stripHtml(extractText(entry.summary) || extractText(entry.content) || title),
+        summary: stripHtml(extractText(entry.summary) || extractText(entry.content)) || title,
         sourceUrl: url,
         sourceName: extractText(entry.author) || feedTitle,
         feedSourceLabel: source.label,
