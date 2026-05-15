@@ -5,13 +5,17 @@ import { OperationType, handleFirestoreError } from '../lib/firestoreError';
 
 const COLLECTION_NAME = 'System_Config';
 const DOC_ID = 'site_config';
+const DEFAULT_BOOTH_COORDS = {
+  lat: 36.0917,
+  lng: -115.1751,
+};
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   eventName: 'Google Next 2026',
   location: 'Las Vegas',
   partner: 'Google Cloud',
-  boothLat: 36.0917,
-  boothLng: -115.1751,
+  boothLat: DEFAULT_BOOTH_COORDS.lat,
+  boothLng: DEFAULT_BOOTH_COORDS.lng,
 };
 
 const sanitizeCoordinate = (value: unknown, fallback: number): number => (
@@ -28,8 +32,8 @@ const sanitizeSiteConfig = (data: Partial<SiteConfig> | undefined): SiteConfig =
   partner: typeof data?.partner === 'string' && data.partner.trim()
     ? data.partner.trim()
     : DEFAULT_SITE_CONFIG.partner,
-  boothLat: sanitizeCoordinate(data?.boothLat, DEFAULT_SITE_CONFIG.boothLat!),
-  boothLng: sanitizeCoordinate(data?.boothLng, DEFAULT_SITE_CONFIG.boothLng!),
+  boothLat: sanitizeCoordinate(data?.boothLat, DEFAULT_BOOTH_COORDS.lat),
+  boothLng: sanitizeCoordinate(data?.boothLng, DEFAULT_BOOTH_COORDS.lng),
 });
 
 export const siteConfigService = {
