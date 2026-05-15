@@ -70,6 +70,19 @@ function asArray<T>(value: T | T[] | undefined): T[] {
   return value ? [value] : [];
 }
 
+function stripHtml(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function extractText(value: unknown): string {
   if (typeof value === 'string') return value.trim();
   if (!value || typeof value !== 'object') return '';
@@ -152,7 +165,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
   if (rssChannel) {
     const feedTitle = extractText(rssChannel.title) || source.label;
     for (const entry of asArray<Record<string, unknown>>(rssChannel.item)) {
-      const title = extractText(entry.title);
+      const title = stripHtml(extractText(entry.title));
       const url = normaliseArticleUrl(getFeedEntryLink(entry));
       if (!title || !url) continue;
 
@@ -163,10 +176,10 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         url,
         pubDate: extractText(entry.pubDate) || extractText(entry.published) || extractText(entry.updated),
         summary:
-          extractText(entry.description) ||
+          stripHtml(extractText(entry.description) ||
           extractText(entry.summary) ||
           extractText(entry['content:encoded']) ||
-          title,
+          title),
         sourceUrl,
         sourceName: extractText(entry.source) || feedTitle,
         feedSourceLabel: source.label,
@@ -177,7 +190,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
   if (atomFeed) {
     const feedTitle = extractText(atomFeed.title) || source.label;
     for (const entry of asArray<Record<string, unknown>>(atomFeed.entry)) {
-      const title = extractText(entry.title);
+      const title = stripHtml(extractText(entry.title));
       const url = normaliseArticleUrl(getFeedEntryLink(entry));
       if (!title || !url) continue;
 
@@ -185,7 +198,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         title,
         url,
         pubDate: extractText(entry.published) || extractText(entry.updated),
-        summary: extractText(entry.summary) || extractText(entry.content) || title,
+        summary: stripHtml(extractText(entry.summary) || extractText(entry.content) || title),
         sourceUrl: url,
         sourceName: extractText(entry.author) || feedTitle,
         feedSourceLabel: source.label,
