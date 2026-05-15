@@ -1,7 +1,7 @@
 import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, getDocs, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { BingoBoard, BingoTile } from '../types';
-import { siteConfigService } from './siteConfigService';
+import { DEFAULT_SITE_CONFIG, siteConfigService } from './siteConfigService';
 
 const COLLECTION_NAME = 'Next26_BingoBoards';
 
@@ -118,7 +118,12 @@ export const bingoService = {
         return { id: snapshot.id, ...snapshot.data() } as BingoBoard;
       }
 
-      const siteConfig = await siteConfigService.getSiteConfig();
+      let siteConfig = DEFAULT_SITE_CONFIG;
+      try {
+        siteConfig = await siteConfigService.getSiteConfig();
+      } catch (error) {
+        console.error('Falling back to default site config for bingo board generation', error);
+      }
       const selectedChallenges = shuffleArray(
         MASTER_CHALLENGES.map((challenge) =>
           challenge

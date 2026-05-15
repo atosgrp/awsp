@@ -39,6 +39,10 @@ export default function TeamRadar({ user }: TeamRadarProps) {
   const [isListening, setIsListening] = useState(false);
   const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
   const [mapCenter, setMapCenter] = useState(MANDALAY_BAY_CENTER);
+  const boothPosition = {
+    lat: siteConfig.boothLat ?? MANDALAY_BAY_CENTER.lat,
+    lng: siteConfig.boothLng ?? MANDALAY_BAY_CENTER.lng,
+  };
 
   // We need to use import.meta.env.VITE_GOOGLE_MAPS_API_KEY
   // If it's not provided, we can't load the map.
@@ -263,7 +267,7 @@ export default function TeamRadar({ user }: TeamRadarProps) {
           >
             {/* Atos Booth Anchor */}
             <Marker
-              position={mapCenter}
+              position={boothPosition}
               icon={{
                 path: 'M 125,5 155,90 245,90 175,145 200,230 125,180 50,230 75,145 5,90 95,90 z', // Star path
                 fillColor: '#FFD700', // Gold

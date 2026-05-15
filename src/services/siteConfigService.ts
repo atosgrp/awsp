@@ -10,7 +10,13 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   eventName: 'Google Next 2026',
   location: 'Las Vegas',
   partner: 'Google Cloud',
+  boothLat: 36.0917,
+  boothLng: -115.1751,
 };
+
+const sanitizeCoordinate = (value: unknown, fallback: number): number => (
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback
+);
 
 const sanitizeSiteConfig = (data: Partial<SiteConfig> | undefined): SiteConfig => ({
   eventName: typeof data?.eventName === 'string' && data.eventName.trim()
@@ -22,6 +28,8 @@ const sanitizeSiteConfig = (data: Partial<SiteConfig> | undefined): SiteConfig =
   partner: typeof data?.partner === 'string' && data.partner.trim()
     ? data.partner.trim()
     : DEFAULT_SITE_CONFIG.partner,
+  boothLat: sanitizeCoordinate(data?.boothLat, DEFAULT_SITE_CONFIG.boothLat!),
+  boothLng: sanitizeCoordinate(data?.boothLng, DEFAULT_SITE_CONFIG.boothLng!),
 });
 
 export const siteConfigService = {
@@ -31,7 +39,7 @@ export const siteConfigService = {
       if (!snap.exists()) return DEFAULT_SITE_CONFIG;
       return sanitizeSiteConfig(snap.data() as Partial<SiteConfig>);
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${DOC_ID}`);
+      console.error(`[SiteConfig] Failed to load ${COLLECTION_NAME}/${DOC_ID}`, error);
       return DEFAULT_SITE_CONFIG;
     }
   },

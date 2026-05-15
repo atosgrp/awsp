@@ -35,6 +35,10 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
   const [rank, setRank] = useState(0);
   const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
   const [mapCenter, setMapCenter] = useState(MANDALAY_BAY_CENTER);
+  const boothPosition = {
+    lat: siteConfig.boothLat ?? MANDALAY_BAY_CENTER.lat,
+    lng: siteConfig.boothLng ?? MANDALAY_BAY_CENTER.lng,
+  };
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const { isLoaded } = useJsApiLoader({
@@ -298,7 +302,7 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
                   }}
                 >
                   <Marker
-                     position={mapCenter}
+                     position={boothPosition}
                     icon={{
                       path: 'M 125,5 155,90 245,90 175,145 200,230 125,180 50,230 75,145 5,90 95,90 z',
                       fillColor: '#FFD700',
@@ -329,7 +333,7 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
 
             <div className="grid grid-cols-2 gap-2">
               <button 
-                 onClick={() => handleQuickCheckIn(`${siteConfig.partner} Booth`, mapCenter.lat, mapCenter.lng)}
+                 onClick={() => handleQuickCheckIn(`${siteConfig.partner} Booth`, boothPosition.lat, boothPosition.lng)}
                 disabled={isCheckingIn}
                 className="bg-[#E6F0F6] text-[#0066A1] py-2 px-3 rounded-xl text-sm font-medium hover:bg-[#D3E3F1] transition-colors truncate"
               >

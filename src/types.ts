@@ -160,4 +160,6 @@ export interface SiteConfig {
   eventName: string;
   location: string;
   partner: string;
+  boothLat?: number;
+  boothLng?: number;
 }
