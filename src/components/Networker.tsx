@@ -24,7 +24,7 @@ const ATOS_ANCHORS = [
   "Legacy to AI (Bridging fragmented data estates to AI-ready platforms)",
   "Sovereignty by Design (Security and compliance for regulated environments)",
   "Safe Modernization (Modernizing mission-critical apps without the risk)",
-  "The Power of We (13-year Google partnership + 3,000 certifications)"
+  "The Power of We (13-year hyperscaler partnership + 3,000 certifications)"
 ];
 
 const ICEBREAKER_STYLES = [
@@ -99,7 +99,7 @@ export default function Networker({ user }: NetworkerProps) {
   };
 
   const handleSendEmail = () => {
-    const subject = encodeURIComponent(`Following up from Google Next 2026 - Atos`);
+    const subject = encodeURIComponent(`Following up from Cloud Next 2026 - Atos`);
     const body = encodeURIComponent(draftEmail);
     window.location.href = `mailto:${currentLead.email}?subject=${subject}&body=${body}`;
     setView('list');
@@ -253,7 +253,7 @@ export default function Networker({ user }: NetworkerProps) {
           <div className="flex justify-between items-center mb-8">
             <div>
               <h1 className="text-3xl font-medium text-[#202124]">Atos Networker</h1>
-              <p className="text-[#5F6368]">Your captured leads from Google Next 2026</p>
+              <p className="text-[#5F6368]">Your captured leads from Cloud Next 2026</p>
             </div>
           </div>
 
@@ -436,7 +436,7 @@ export default function Networker({ user }: NetworkerProps) {
 
               <div className="bg-[#F8F9FA] p-4 rounded-xl border border-[#DADCE0]">
                 <p className="text-sm font-medium text-[#5F6368] mb-1">To: {currentLead.email}</p>
-                <p className="text-sm font-medium text-[#5F6368]">Subject: Following up from Google Next 2026 - Atos</p>
+                <p className="text-sm font-medium text-[#5F6368]">Subject: Following up from Cloud Next 2026 - Atos</p>
               </div>
               
               <textarea

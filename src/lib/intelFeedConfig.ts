@@ -1,4 +1,4 @@
-export const DEFAULT_INTEL_SEARCH_QUERY = '"Google Cloud Next 2026" AND (announcements OR keynote OR launch)';
+export const DEFAULT_INTEL_SEARCH_QUERY = '"Cloud Next 2026" AND (announcements OR keynote OR launch)';
 
 export interface IntelFeedConfig {
   searchQuery: string;
@@ -101,7 +101,7 @@ export function buildIntelFeedSources(config: IntelFeedConfig): IntelFeedSource[
   if (config.searchQuery.trim()) {
     sources.unshift({
       kind: 'google-news-search',
-      label: 'Google News Search',
+      label: 'News Search',
       url: buildGoogleNewsFeedUrl(config.searchQuery.trim()),
     });
   }

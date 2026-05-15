@@ -1080,7 +1080,7 @@ export default function AdminDashboard({ user }: { user: User }) {
 
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-[#3C4043]">
-                  Google News Search Query
+                  News Search Query
                 </label>
                 <p className="text-xs text-[#5F6368]">
                   Optional fallback search. Leave blank if you only want stories from the explicit RSS sources above.
@@ -1099,7 +1099,7 @@ export default function AdminDashboard({ user }: { user: User }) {
                   Domain Whitelist
                 </label>
                 <p className="text-xs text-[#5F6368]">
-                  Restrict ingestion to specific publisher domains. Applied to both direct RSS feeds and Google News results.
+                  Restrict ingestion to specific publisher domains. Applied to both direct RSS feeds and news search results.
                 </p>
                 <div className="flex gap-2">
                   <input
@@ -1108,7 +1108,7 @@ export default function AdminDashboard({ user }: { user: User }) {
                     onChange={(e) => setNewDomain(e.target.value)}
                     onKeyDown={handleDomainKeyDown}
                     className="flex-1 px-4 py-2 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
-                    placeholder="e.g. blog.google.com"
+                    placeholder="e.g. blog.example.com"
                   />
                   <button
                     type="button"
@@ -1145,7 +1145,7 @@ export default function AdminDashboard({ user }: { user: User }) {
 
               {intelSearchQuery.trim() && (
                 <div className="space-y-2">
-                  <label className="block text-sm font-medium text-[#3C4043]">Google News RSS Preview</label>
+                  <label className="block text-sm font-medium text-[#3C4043]">News RSS Preview</label>
                   <div className="flex items-center gap-2 p-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl">
                     <code className="text-xs text-[#5F6368] break-all flex-1">
                       {`https://news.google.com/rss/search?q=${encodeURIComponent(intelSearchQuery)}&hl=en-US&gl=US&ceid=US:en`}
@@ -1457,7 +1457,7 @@ export default function AdminDashboard({ user }: { user: User }) {
 
                 <div className="space-y-4">
                   <div className="space-y-1">
-                    <label className="text-sm font-medium text-[#5F6368]">Google Email Address</label>
+                    <label className="text-sm font-medium text-[#5F6368]">Email Address</label>
                     <input
                       type="email"
                       required
@@ -2204,7 +2204,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
 
     setIsGenerating(true);
     try {
-      const prompt = `Generate a professional demo script outline for a Google Cloud demo titled "${formData.title}". 
+      const prompt = `Generate a professional demo script outline for a cloud demo titled "${formData.title}". 
         Description: ${formData.description}. 
         The script should include:
         1. An attention-grabbing opening.
@@ -2332,7 +2332,7 @@ function DemoFormModal({ demo, onClose, onSave }: DemoFormModalProps) {
                 value={formData.demoUrl}
                 onChange={(e) => setFormData({ ...formData, demoUrl: e.target.value })}
                 className="w-full px-4 py-2 border border-[#DADCE0] rounded-lg focus:ring-2 focus:ring-[#1A73E8] focus:border-transparent outline-none"
-                placeholder="https://console.cloud.google.com/..."
+                placeholder="https://cloud.example.com/..."
               />
             </div>
             <div className="space-y-4">

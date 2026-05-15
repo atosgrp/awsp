@@ -96,7 +96,7 @@ export const geminiService = {
     try {
       const prompt =
         `Find the LinkedIn profile URL for ${firstName} ${lastName} who works at ${company} ` +
-        `attending Google Next. Return ONLY the URL, or an empty string if you cannot find it.`;
+        `attending Cloud Next. Return ONLY the URL, or an empty string if you cannot find it.`;
       const text = await callAI(prompt);
       const urlMatch = text.match(/https:\/\/[a-zA-Z0-9.-]*linkedin\.com\/in\/[a-zA-Z0-9_-]+/i);
       return urlMatch ? urlMatch[0] : '';
@@ -162,7 +162,7 @@ export const geminiService = {
 
   async generatePodcastScript(docs: KnowledgeDoc[], liveUpdates: any[]): Promise<string> {
     const liveUpdatesText =
-      liveUpdates.length > 0 ? `\n\nLive Google Updates:\n${JSON.stringify(liveUpdates)}` : '';
+      liveUpdates.length > 0 ? `\n\nLive Cloud Updates:\n${JSON.stringify(liveUpdates)}` : '';
 
     const prompt =
       `When I click 'Audio Brief,' do not just summarize the text. Write a spoken-word script. ` +
@@ -174,10 +174,10 @@ export const geminiService = {
       `3. Pauses: Insert <break time="500ms"/> between distinct topics and <break time="200ms"/> after commas.\n` +
       `4. Sentence Variation: Use <prosody rate="medium" pitch="default"> for general news.\n` +
       `5. The Intro: Start with a 1-second silence (<break time="1s"/>), then: "Welcome back, Atos Team. ` +
-      `Here is your Google Next briefing for ${new Date().toLocaleDateString()}."\n` +
-      `6. The Bridge: Use transition phrases like "Moving on to..." or "Interestingly, Google also announced..."\n` +
+      `Here is your Cloud Next briefing for ${new Date().toLocaleDateString()}."\n` +
+      `6. The Bridge: Use transition phrases like "Moving on to..." or "Interestingly, the hyperscaler also announced..."\n` +
       `7. Do NOT read out any metadata, file names, upload dates, JSON keys, or raw data structures.\n` +
-      `8. Weave in the "Live Google Updates" seamlessly as breaking news or fresh context.\n` +
+      `8. Weave in the "Live Cloud Updates" seamlessly as breaking news or fresh context.\n` +
       `9. Wrap the entire output in <speak> tags.\n` +
       liveUpdatesText;
 
@@ -218,7 +218,7 @@ export const geminiService = {
     user?: any,
   ): Promise<string> {
     const liveUpdatesText =
-      liveUpdates.length > 0 ? `\n\nLive Google Updates:\n${JSON.stringify(liveUpdates)}` : '';
+      liveUpdates.length > 0 ? `\n\nLive Cloud Updates:\n${JSON.stringify(liveUpdates)}` : '';
 
     const signatureName =
       user?.firstName && user?.lastName
@@ -226,14 +226,14 @@ export const geminiService = {
         : user?.email?.split('@')[0] ?? 'Atos Team';
 
     const prompt =
-      `Draft a personalized follow-up email for a lead met at Google Next 2026.\n\n` +
+      `Draft a personalized follow-up email for a lead met at Cloud Next 2026.\n\n` +
       `Lead Info:\n` +
       `Name: ${lead.firstName} ${lead.lastName}\n` +
       `Company: ${lead.company}\n` +
       `Areas of Interest: ${lead.areasOfInterest.join(', ')}\n` +
       `My Voice Note about them: "${lead.voiceNote}"\n\n` +
       `Instructions:\n` +
-      `1. Use the provided Atos documents and Live Google Updates to weave in 1-2 relevant points about their Areas of Interest.\n` +
+      `1. Use the provided Atos documents and Live Cloud Updates to weave in 1-2 relevant points about their Areas of Interest.\n` +
       `2. Mention something specific from the Voice Note to show we listened.\n` +
       `3. Keep the tone professional, energetic, and "Atos-branded".\n` +
       `4. Do NOT include a subject line in the output, just the email body.\n` +
@@ -264,16 +264,16 @@ export const geminiService = {
   ): Promise<string> {
     const leadAreaOfInterest = lead.areasOfInterest?.[0] ?? 'your digital transformation goals';
     const selectedUpdate = liveUpdates[0];
-    const selectedGoogleUpdate = selectedUpdate
+    const selectedCloudUpdate = selectedUpdate
       ? `${selectedUpdate.title}: ${selectedUpdate.summary}`
-      : 'Latest Google Cloud innovations';
+      : 'Latest cloud innovations';
 
     const prompt =
       `ACT AS: A Senior Strategic Consultant at Atos with a background in investigative journalism.\n\n` +
-      `OBJECTIVE: Analyze a Google Next 2026 news story and find the hidden "friction point" that a ` +
+      `OBJECTIVE: Analyze a Cloud Next 2026 news story and find the hidden "friction point" that a ` +
       `client would face, then bridge it to an Atos solution.\n\n` +
       `STEP 1: REASONING (DO NOT OUTPUT THIS PART)\n` +
-      `What is the "catch"? If Google released a new AI tool, the "catch" is usually data privacy, ` +
+      `What is the "catch"? If the hyperscaler released a new AI tool, the "catch" is usually data privacy, ` +
       `implementation complexity, or legacy debt.\n` +
       `Where does Atos fit? Match the "catch" to an Atos Strategic Anchor.\n\n` +
       `STEP 2: THE OUTPUT (ONE SENTENCE ONLY) Create a high-impact "Expert Insight" icebreaker using these strict rules:\n` +
@@ -282,9 +282,9 @@ export const geminiService = {
       `challenge for [LeadCompany] will be [Specific Technical Friction Point]."\n` +
       `The Atos Pivot: Connect that friction point to why you are reaching out.\n\n` +
       `STYLING VARIATIONS:\n` +
-      `THE VISIONARY: "While the market is focused on Google's new [Update], the long-term play for ` +
+      `THE VISIONARY: "While the market is focused on the hyperscaler's new [Update], the long-term play for ` +
       `[LeadAreaOfInterest] is actually [Future Trend], which Atos is currently architecting at our AI Lab."\n` +
-      `THE OPERATOR: "Google's [Update] effectively slashes deployment time, but without [Atos Anchor], ` +
+      `THE OPERATOR: "The hyperscaler's [Update] effectively slashes deployment time, but without [Atos Anchor], ` +
       `most [LeadAreaOfInterest] teams will still struggle with the underlying data fragmented across legacy silos."\n` +
       `THE SPECIALIST: "The specific security handshake in today's [Update] creates a new compliance ` +
       `hurdle for [LeadAreaOfInterest]—one that our 'Sovereignty by Design' team has already solved for three global banks."\n\n` +
@@ -292,7 +292,7 @@ export const geminiService = {
       `Voice: Blunt, authoritative, and helpful. You are a peer, not a salesperson.\n\n` +
       `INPUT DATA:\nLead Company: ${lead.company ?? 'your organization'}\n` +
       `Lead Area of Interest: ${leadAreaOfInterest}\n` +
-      `Google Update: ${selectedGoogleUpdate}\n` +
+      `Cloud Update: ${selectedCloudUpdate}\n` +
       `Atos Strategic Anchor: ${anchor}\n` +
       `Requested Style: ${style}`;
 
@@ -353,7 +353,7 @@ export const geminiService = {
     const newsContext = updates.map((u) => `${u.title}: ${u.summary}`).join('\n');
     const prompt =
       `ACT AS: A Senior Strategic Analyst at Atos.\n` +
-      `Analyze the following Google Next 2026 news updates from today.\n\n` +
+      `Analyze the following Cloud Next 2026 news updates from today.\n\n` +
       `OBJECTIVE: Generate a single, high-impact "Atos Angle" sentence that connects these updates ` +
       `to Atos Strategic Anchors (Data Analytics, Cloud Infrastructure, Cybersecurity, GenAI, Sovereignty by Design).\n\n` +
       `RULES:\n- ONE SENTENCE ONLY.\n- Focus on the strategic implication for Atos clients.\n` +
@@ -374,14 +374,14 @@ export const geminiService = {
 
   async generateLinkedInPost(update: LiveBriefing): Promise<string> {
     const prompt =
-      `ACT AS: A Thought Leader at Atos specializing in Google Cloud technologies.\n\n` +
+      `ACT AS: A Thought Leader at Atos specializing in cloud technologies.\n\n` +
       `OBJECTIVE: Create a professional, engaging LinkedIn post based on the following news item.\n\n` +
       `NEWS ITEM:\nTitle: ${update.title}\nSummary: ${update.summary}\n` +
       `Atos Strategic Value: ${update.atos_strategic_value}\n\n` +
       `INSTRUCTIONS:\n1. Provide a contextual overview of the news item.\n` +
       `2. Provide insight based on Atos messaging and strategic value.\n` +
       `3. Use a professional yet conversational tone suitable for LinkedIn.\n` +
-      `4. Include 2-3 relevant hashtags (e.g., #Atos, #GoogleCloud, #GoogleNext).\n` +
+      `4. Include 2-3 relevant hashtags (e.g., #Atos, #Cloud, #CloudNext).\n` +
       `5. Keep the post concise and impactful.\n` +
       `6. Do NOT use generic buzzwords like "excited" or "thrilled".\n\n` +
       `Return ONLY the post content.`;

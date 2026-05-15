@@ -86,8 +86,8 @@ async function reanalyzeIcebreakers() {
       - End with a "Hook" that invites a technical opinion.
       
       VARIATION STYLES (Pick one vibe randomly):
-      - The Skeptic (Risk-Focused): "Everyone is talking about [Google Update], but the real issue is how it handles [X] without breaking [Legacy System Y]. At Atos, we're seeing that the 'Digital Transformation Engineer' is the only way to bridge that gap safely. How are you planning to manage that logic fidelity?"
-      - The Power-Broker (Moat-Focused): "Google’s new [Update] is great for startups, but for a Global 2000, it creates a massive 'Complexity Moat'. We’ve been using Polaris AI to turn that legacy mess into actual AI equity. Do you see your legacy estate as a burden or a training set?"
+      - The Skeptic (Risk-Focused): "Everyone is talking about [Cloud Update], but the real issue is how it handles [X] without breaking [Legacy System Y]. At Atos, we're seeing that the 'Digital Transformation Engineer' is the only way to bridge that gap safely. How are you planning to manage that logic fidelity?"
+      - The Power-Broker (Moat-Focused): "The hyperscaler’s new [Update] is great for startups, but for a Global 2000, it creates a massive 'Complexity Moat'. We’ve been using Polaris AI to turn that legacy mess into actual AI equity. Do you see your legacy estate as a burden or a training set?"
       - The Architect (Infrastructure-Focused): "The sub-1ms latency on [Ironwood TPUs/Cloud WAN] is impressive, but it’s useless if your data is still trapped in a 30-year-old COBOL silo. We’re refactoring those environments for real-time agentic action right now. Are you modernizing the apps or just the infrastructure?"
       
       Context Injection: Use the NotebookLM Strategic Blueprint (Vertical Matrix, Modernization Toolkit, and Moats) to ensure every line is uniquely "Atos".

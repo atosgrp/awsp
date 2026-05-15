@@ -736,7 +736,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
                   </div>
                 ) : (
                   <p className="text-xs text-[#202124] leading-relaxed font-medium">
-                    {pulseRecap || "Monitoring the pulse of Google Next 2026 for Atos strategic opportunities."}
+                    {pulseRecap || "Monitoring the pulse of Cloud Next 2026 for Atos strategic opportunities."}
                   </p>
                 )}
               </div>
@@ -974,7 +974,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
                 <div className="h-full flex flex-col items-center justify-center text-center text-[#5F6368] px-4">
                   <Sparkles size={48} className="text-[#DADCE0] mb-4" />
                   <p className="font-medium text-[#202124] mb-2">How does the news affect Atos?</p>
-                  <p className="text-sm max-w-sm">Ask me how today's Google Cloud updates intersect with our Sovereign Cloud or GenAI security strategy.</p>
+                  <p className="text-sm max-w-sm">Ask me how today's cloud updates intersect with our Sovereign Cloud or GenAI security strategy.</p>
                 </div>
               ) : (
                 chatHistory.map((msg, idx) => (

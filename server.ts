@@ -405,7 +405,7 @@ async function generateAudioBrief(
 
     // 1. Generate SSML podcast script
     const liveUpdatesText = selectedStories.length > 0
-        ? `\n\nLive Google Updates:\n${JSON.stringify(selectedStories.map(u => ({
+        ? `\n\nLive Cloud Updates:\n${JSON.stringify(selectedStories.map(u => ({
             title: u['title'],
             summary: u['summary'],
             atos_strategic_value: u['atos_strategic_value'],
@@ -422,10 +422,10 @@ async function generateAudioBrief(
         `3. Pauses: Insert <break time="500ms"/> between distinct topics and <break time="200ms"/> after commas.\n` +
         `4. Sentence Variation: Use <prosody rate="medium" pitch="default"> for general news.\n` +
         `5. The Intro: Start with a 1-second silence (<break time="1s"/>), then: "Welcome back, Atos Team. ` +
-        `Here is your Google Next briefing for ${new Date().toLocaleDateString('en-US')}."\n` +
-        `6. The Bridge: Use transition phrases like "Moving on to..." or "Interestingly, Google also announced..."\n` +
+        `Here is your Cloud Next briefing for ${new Date().toLocaleDateString('en-US')}."\n` +
+        `6. The Bridge: Use transition phrases like "Moving on to..." or "Interestingly, the hyperscaler also announced..."\n` +
         `7. Do NOT read out any metadata, file names, upload dates, JSON keys, or raw data structures.\n` +
-        `8. Weave in the "Live Google Updates" seamlessly as breaking news or fresh context.\n` +
+        `8. Weave in the "Live Cloud Updates" seamlessly as breaking news or fresh context.\n` +
         `9. Wrap the entire output in <speak> tags.\n` +
         `10. Keep the total script under 600 words to ensure a concise brief.\n` +
         liveUpdatesText;

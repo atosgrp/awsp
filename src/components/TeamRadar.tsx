@@ -211,9 +211,9 @@ export default function TeamRadar({ user }: TeamRadarProps) {
       <div className="max-w-4xl mx-auto p-8 text-center">
         <div className="bg-yellow-50 border border-yellow-200 rounded-2xl p-8">
           <MapPin size={48} className="mx-auto text-yellow-500 mb-4" />
-          <h2 className="text-2xl font-medium text-yellow-800 mb-2">Google Maps API Key Required</h2>
+          <h2 className="text-2xl font-medium text-yellow-800 mb-2">Maps API Key Required</h2>
           <p className="text-yellow-700 mb-4">
-            To use the Team Radar feature, you need to provide a Google Maps API Key.
+            To use the Team Radar feature, you need to provide a Maps API Key.
           </p>
           <p className="text-sm text-yellow-600">
             Please add <code className="bg-yellow-100 px-2 py-1 rounded">VITE_GOOGLE_MAPS_API_KEY</code> to your environment variables.

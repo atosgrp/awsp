@@ -119,7 +119,7 @@ export default function TeamGallery({ user }: TeamGalleryProps) {
       <div className="flex justify-between items-center mb-8">
         <div>
           <h1 className="text-3xl font-medium text-[#202124]">Team Gallery</h1>
-          <p className="text-[#5F6368]">Live feed from Google Next 2026</p>
+          <p className="text-[#5F6368]">Live feed from Cloud Next 2026</p>
         </div>
         <label className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-colors shadow-md cursor-pointer ${
           isUploading ? 'bg-[#F1F3F4] text-[#5F6368]' : 'bg-[#0066A1] text-white hover:bg-[#00558A]'
@@ -223,7 +223,7 @@ export default function TeamGallery({ user }: TeamGalleryProps) {
                     <span className="inline-block px-2.5 py-1 bg-[#F1F3F4] text-[#5F6368] text-xs font-bold uppercase tracking-wider rounded-full mb-3">
                       General Upload
                     </span>
-                    <p className="text-[#5F6368] text-sm">Captured at Google Next 2026</p>
+                    <p className="text-[#5F6368] text-sm">Captured at Cloud Next 2026</p>
                   </div>
                 )}
               </div>

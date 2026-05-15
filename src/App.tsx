@@ -406,9 +406,9 @@ function LandingPage({ onLogin, isLoggingIn }: { onLogin: () => void, isLoggingI
             {isLoggingIn ? (
               <Loader2 className="animate-spin" size={24} />
             ) : (
-              <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" className="w-6 h-6 bg-white p-1 rounded-full" referrerPolicy="no-referrer" />
+              <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Sign in icon" className="w-6 h-6 bg-white p-1 rounded-full" referrerPolicy="no-referrer" />
             )}
-            {isLoggingIn ? 'Signing in...' : 'Sign in with Google'}
+            {isLoggingIn ? 'Signing in...' : 'Sign in'}
             {!isLoggingIn && <ChevronRight size={20} />}
           </button>
 
