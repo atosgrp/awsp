@@ -37,14 +37,14 @@ const MASTER_CHALLENGES = [
   "A famous attraction in {location}",
   "A unique venue or landmark in {location}",
   "A show ticket or marquee from {location}",
-  "A replica of a famous landmark",
-  "A very expensive car",
-  "A palm tree",
-  "A neon sign",
-  "A street performer",
-  "A photo from a high floor window",
+  "A local landmark replica in {location}",
+  "A standout vehicle display in {location}",
+  "A memorable outdoor scene in {location}",
+  "A bright event sign in {location}",
+  "A live public performance in {location}",
+  "A skyline photo from a high floor in {location}",
   "A local buffet in {location}",
-  "A slot machine",
+  "A unique local attraction in {location}",
   "A photo of the convention center in {location}"
 ];
 

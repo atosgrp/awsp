@@ -34,6 +34,12 @@ const sanitizeSiteConfig = (data: Partial<SiteConfig> | undefined): SiteConfig =
     : DEFAULT_SITE_CONFIG.partner,
   boothLat: sanitizeCoordinate(data?.boothLat, DEFAULT_BOOTH_COORDS.lat),
   boothLng: sanitizeCoordinate(data?.boothLng, DEFAULT_BOOTH_COORDS.lng),
+  updatedAt: typeof data?.updatedAt === 'number' && Number.isFinite(data.updatedAt)
+    ? data.updatedAt
+    : undefined,
+  updatedBy: typeof data?.updatedBy === 'string' && data.updatedBy.trim()
+    ? data.updatedBy.trim()
+    : undefined,
 });
 
 export const siteConfigService = {
@@ -48,9 +54,17 @@ export const siteConfigService = {
     }
   },
 
-  async saveSiteConfig(config: SiteConfig, updatedBy: string): Promise<void> {
+  async saveSiteConfig(config: Partial<SiteConfig>, updatedBy: string): Promise<void> {
     try {
-      const clean = sanitizeSiteConfig(config);
+      const docRef = doc(db, COLLECTION_NAME, DOC_ID);
+      const currentSnap = await getDoc(docRef);
+      const currentConfig = currentSnap.exists()
+        ? sanitizeSiteConfig(currentSnap.data() as Partial<SiteConfig>)
+        : DEFAULT_SITE_CONFIG;
+      const clean = sanitizeSiteConfig({
+        ...currentConfig,
+        ...config,
+      });
       await setDoc(doc(db, COLLECTION_NAME, DOC_ID), {
         ...clean,
         updatedAt: Date.now(),

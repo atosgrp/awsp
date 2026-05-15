@@ -162,4 +162,6 @@ export interface SiteConfig {
   partner: string;
   boothLat?: number;
   boothLng?: number;
+  updatedAt?: number;
+  updatedBy?: string;
 }
