@@ -12,7 +12,7 @@ const MASTER_CHALLENGES = [
   "A slide showing 'Vertex AI'",
   "Someone wearing a {partner} jacket",
   "A photo of the main keynote stage",
-  "A {partner} partner booth (not Atos)",
+  "A booth in the {partner} ecosystem (not Atos)",
   "A robot or hardware demo",
   "A slide mentioning 'Gemini 1.5 Pro'",
   "A photo of the Atos/Eviden booth",

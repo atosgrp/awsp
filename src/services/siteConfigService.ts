@@ -32,6 +32,7 @@ export const siteConfigService = {
       return sanitizeSiteConfig(snap.data() as Partial<SiteConfig>);
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${DOC_ID}`);
+      return DEFAULT_SITE_CONFIG;
     }
   },
 
