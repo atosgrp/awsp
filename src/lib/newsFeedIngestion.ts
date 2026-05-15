@@ -79,7 +79,7 @@ function decodeNumericEntity(codePoint: number): string {
 
 function stripHtml(html: string): string {
   return html
-    .replace(/<[^>]*>/g, ' ')
+    .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
@@ -88,6 +88,8 @@ function stripHtml(html: string): string {
     .replace(/&#(\d+);/g, (_, code) => decodeNumericEntity(Number(code)))
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeNumericEntity(parseInt(hex, 16)))
     .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
     .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
