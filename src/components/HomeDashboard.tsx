@@ -336,11 +336,11 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
                  {`I'm at ${siteConfig.partner} Booth`}
               </button>
               <button 
-                onClick={() => handleQuickCheckIn(`${siteConfig.eventName} Center`, mapCenter.lat, mapCenter.lng)}
+                onClick={() => handleQuickCheckIn(`${siteConfig.location} Convention Center`, mapCenter.lat, mapCenter.lng)}
                 disabled={isCheckingIn}
                 className="bg-[#E6F0F6] text-[#0066A1] py-2 px-3 rounded-xl text-sm font-medium hover:bg-[#D3E3F1] transition-colors truncate"
               >
-                {`I'm at ${siteConfig.eventName}`}
+                I'm at Event Center
               </button>
             </div>
           </div>

@@ -607,6 +607,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   })).sort((a, b) => b.runs - a.runs);
 
   const COLORS = ['#4285F4', '#34A853', '#FBBC05', '#EA4335', '#673AB7', '#3F51B5'];
+  const isSiteConfigFormInvalid = !siteEventName.trim() || !siteLocation.trim() || !sitePartner.trim();
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] p-8 font-sans">
@@ -1284,9 +1285,9 @@ export default function AdminDashboard({ user }: { user: User }) {
               <div className="flex justify-end">
                 <button
                   onClick={handleSaveSiteConfig}
-                  disabled={isSiteConfigSaving || !siteEventName.trim() || !siteLocation.trim() || !sitePartner.trim()}
+                  disabled={isSiteConfigSaving || isSiteConfigFormInvalid}
                   className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-colors shadow-md ${
-                    isSiteConfigSaving || !siteEventName.trim() || !siteLocation.trim() || !sitePartner.trim()
+                    isSiteConfigSaving || isSiteConfigFormInvalid
                       ? 'bg-[#F1F3F4] text-[#5F6368]'
                       : 'bg-[#0066A1] text-white hover:bg-[#00558A]'
                   }`}
