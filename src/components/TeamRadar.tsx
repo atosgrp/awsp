@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { GoogleMap, useJsApiLoader, Marker, InfoWindow } from '@react-google-maps/api';
 import { MapPin, Navigation, Loader2, Mic, X, Trash2, CheckCircle2 } from 'lucide-react';
 import { User, TeamPin } from '../types';
@@ -39,10 +39,10 @@ export default function TeamRadar({ user }: TeamRadarProps) {
   const [isListening, setIsListening] = useState(false);
   const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
   const [mapCenter, setMapCenter] = useState(MANDALAY_BAY_CENTER);
-  const boothPosition = {
+  const boothPosition = useMemo(() => ({
     lat: siteConfig.boothLat ?? MANDALAY_BAY_CENTER.lat,
     lng: siteConfig.boothLng ?? MANDALAY_BAY_CENTER.lng,
-  };
+  }), [siteConfig.boothLat, siteConfig.boothLng]);
 
   // We need to use import.meta.env.VITE_GOOGLE_MAPS_API_KEY
   // If it's not provided, we can't load the map.

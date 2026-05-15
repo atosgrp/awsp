@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, BingoBoard, TeamPin, LiveBriefing } from '../types';
 import { leadService } from '../services/leadService';
@@ -35,10 +35,10 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
   const [rank, setRank] = useState(0);
   const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
   const [mapCenter, setMapCenter] = useState(MANDALAY_BAY_CENTER);
-  const boothPosition = {
+  const boothPosition = useMemo(() => ({
     lat: siteConfig.boothLat ?? MANDALAY_BAY_CENTER.lat,
     lng: siteConfig.boothLng ?? MANDALAY_BAY_CENTER.lng,
-  };
+  }), [siteConfig.boothLat, siteConfig.boothLng]);
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const { isLoaded } = useJsApiLoader({

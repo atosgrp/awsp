@@ -43,7 +43,7 @@ export const siteConfigService = {
       if (!snap.exists()) return DEFAULT_SITE_CONFIG;
       return sanitizeSiteConfig(snap.data() as Partial<SiteConfig>);
     } catch (error) {
-      console.error(`[SiteConfig] Failed to load ${COLLECTION_NAME}/${DOC_ID}`, error);
+      console.error(`[SiteConfig] Failed to load ${COLLECTION_NAME}/${DOC_ID}, using defaults`, error);
       return DEFAULT_SITE_CONFIG;
     }
   },
