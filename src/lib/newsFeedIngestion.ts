@@ -70,6 +70,39 @@ function asArray<T>(value: T | T[] | undefined): T[] {
   return value ? [value] : [];
 }
 
+function decodeNumericEntity(codePoint: number): string {
+  if (codePoint >= 0 && codePoint <= 0x10ffff && (codePoint < 0xd800 || codePoint > 0xdfff)) {
+    return String.fromCodePoint(codePoint);
+  }
+  return '';
+}
+
+function decodeAmpersandEntities(s: string): string {
+  return s
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
+function stripHtml(html: string): string {
+  let s = html
+    .replace(/<[a-zA-Z\/!?][^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#x27;|&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code) => decodeNumericEntity(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeNumericEntity(parseInt(hex, 16)));
+  // Two bounded decode+strip passes reveal tags hidden by successive &amp; layers:
+  // pass 1 handles double-escaped (&amp;lt;b&amp;gt;),
+  // pass 2 handles triple-escaped (&amp;amp;lt;b&amp;amp;gt;).
+  for (let decodePass = 0; decodePass < 2; decodePass++) {
+    s = decodeAmpersandEntities(s).replace(/<[a-zA-Z\/!?][^>]*>/g, ' ');
+  }
+  return s.replace(/\s{2,}/g, ' ').trim();
+}
+
 function extractText(value: unknown): string {
   if (typeof value === 'string') return value.trim();
   if (!value || typeof value !== 'object') return '';
@@ -152,7 +185,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
   if (rssChannel) {
     const feedTitle = extractText(rssChannel.title) || source.label;
     for (const entry of asArray<Record<string, unknown>>(rssChannel.item)) {
-      const title = extractText(entry.title);
+      const title = stripHtml(extractText(entry.title));
       const url = normaliseArticleUrl(getFeedEntryLink(entry));
       if (!title || !url) continue;
 
@@ -163,9 +196,9 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         url,
         pubDate: extractText(entry.pubDate) || extractText(entry.published) || extractText(entry.updated),
         summary:
-          extractText(entry.description) ||
-          extractText(entry.summary) ||
-          extractText(entry['content:encoded']) ||
+          stripHtml(extractText(entry.description)) ||
+          stripHtml(extractText(entry.summary)) ||
+          stripHtml(extractText(entry['content:encoded'])) ||
           title,
         sourceUrl,
         sourceName: extractText(entry.source) || feedTitle,
@@ -177,7 +210,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
   if (atomFeed) {
     const feedTitle = extractText(atomFeed.title) || source.label;
     for (const entry of asArray<Record<string, unknown>>(atomFeed.entry)) {
-      const title = extractText(entry.title);
+      const title = stripHtml(extractText(entry.title));
       const url = normaliseArticleUrl(getFeedEntryLink(entry));
       if (!title || !url) continue;
 
@@ -185,7 +218,7 @@ function parseFeedItems(xml: string, source: IntelFeedSource): ParsedFeedItem[] 
         title,
         url,
         pubDate: extractText(entry.published) || extractText(entry.updated),
-        summary: extractText(entry.summary) || extractText(entry.content) || title,
+        summary: stripHtml(extractText(entry.summary)) || stripHtml(extractText(entry.content)) || title,
         sourceUrl: url,
         sourceName: extractText(entry.author) || feedTitle,
         feedSourceLabel: source.label,
