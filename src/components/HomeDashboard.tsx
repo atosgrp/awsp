@@ -5,6 +5,7 @@ import { leadService } from '../services/leadService';
 import { bingoService } from '../services/bingoService';
 import { teamRadarService } from '../services/teamRadarService';
 import { intelService } from '../services/intelService';
+import { DEFAULT_SITE_CONFIG, siteConfigService } from '../services/siteConfigService';
 import { Camera, Mic, Mail, Image as ImageIcon, MapPin, Loader2, Sparkles, ChevronRight, Trophy, Target, Users, Globe } from 'lucide-react';
 import { GoogleMap, useJsApiLoader, Marker } from '@react-google-maps/api';
 import { motion } from 'motion/react';
@@ -16,11 +17,6 @@ interface HomeDashboardProps {
 const MANDALAY_BAY_CENTER = {
   lat: 36.0917,
   lng: -115.1751
-};
-
-const BOOTH_LOCATION = {
-  lat: 36.0915,
-  lng: -115.1755
 };
 
 const mapContainerStyle = {
@@ -37,6 +33,8 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
   const [isLoadingUpdates, setIsLoadingUpdates] = useState(true);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [rank, setRank] = useState(0);
+  const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
+  const [mapCenter, setMapCenter] = useState(MANDALAY_BAY_CENTER);
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const { isLoaded } = useJsApiLoader({
@@ -55,6 +53,8 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
   }, []);
 
   useEffect(() => {
+    const unsubscribeSite = siteConfigService.subscribeToSiteConfig(setSiteConfig);
+
     // Fetch Leads Count
     const unsubscribeLeads = leadService.subscribeToLeads(user.id, (leads) => {
       setLeadsCount(leads.length);
@@ -82,8 +82,19 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
       unsubscribeBingo();
       unsubscribePins();
       unsubscribeBriefings();
+      unsubscribeSite();
     };
   }, [user.id]);
+
+  useEffect(() => {
+    if (!isLoaded || !window.google?.maps?.Geocoder || !siteConfig.location.trim()) return;
+    const geocoder = new window.google.maps.Geocoder();
+    geocoder.geocode({ address: siteConfig.location }, (results, status) => {
+      if (status !== 'OK' || !results?.[0]?.geometry?.location) return;
+      const location = results[0].geometry.location;
+      setMapCenter({ lat: location.lat(), lng: location.lng() });
+    });
+  }, [isLoaded, siteConfig.location]);
 
   const handleQuickCheckIn = (locationName: string, lat: number, lng: number) => {
     setIsCheckingIn(true);
@@ -277,7 +288,7 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
               ) : (
                 <GoogleMap
                   mapContainerStyle={mapContainerStyle}
-                  center={MANDALAY_BAY_CENTER}
+                   center={mapCenter}
                   zoom={16}
                   onLoad={onLoad}
                   onUnmount={onUnmount}
@@ -287,7 +298,7 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
                   }}
                 >
                   <Marker
-                    position={BOOTH_LOCATION}
+                     position={mapCenter}
                     icon={{
                       path: 'M 125,5 155,90 245,90 175,145 200,230 125,180 50,230 75,145 5,90 95,90 z',
                       fillColor: '#FFD700',
@@ -318,14 +329,14 @@ export default function HomeDashboard({ user }: HomeDashboardProps) {
 
             <div className="grid grid-cols-2 gap-2">
               <button 
-                onClick={() => handleQuickCheckIn('Booth #2711', BOOTH_LOCATION.lat, BOOTH_LOCATION.lng)}
+                 onClick={() => handleQuickCheckIn(`${siteConfig.partner} Booth`, mapCenter.lat, mapCenter.lng)}
                 disabled={isCheckingIn}
                 className="bg-[#E6F0F6] text-[#0066A1] py-2 px-3 rounded-xl text-sm font-medium hover:bg-[#D3E3F1] transition-colors truncate"
               >
-                I'm at Booth #2711
+                 {`I'm at ${siteConfig.partner} Booth`}
               </button>
               <button 
-                onClick={() => handleQuickCheckIn('Keynote Stage', 36.0920, -115.1740)}
+                onClick={() => handleQuickCheckIn('Keynote Stage', mapCenter.lat + 0.0005, mapCenter.lng + 0.0005)}
                 disabled={isCheckingIn}
                 className="bg-[#E6F0F6] text-[#0066A1] py-2 px-3 rounded-xl text-sm font-medium hover:bg-[#D3E3F1] transition-colors truncate"
               >

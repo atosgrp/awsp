@@ -6,6 +6,7 @@ import { leadService } from '../services/leadService';
 import { geminiService } from '../services/geminiService';
 import { knowledgeService } from '../services/knowledgeService';
 import { intelService } from '../services/intelService';
+import { DEFAULT_SITE_CONFIG, siteConfigService } from '../services/siteConfigService';
 import { Html5Qrcode } from 'html5-qrcode';
 
 interface NetworkerProps {
@@ -47,6 +48,7 @@ export default function Networker({ user }: NetworkerProps) {
   const [isWeaving, setIsWeaving] = useState(false);
   const [leadToDelete, setLeadToDelete] = useState<string | null>(null);
   const [liveUpdates, setLiveUpdates] = useState<LiveBriefing[]>([]);
+  const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
   
   const [draftIcebreaker, setDraftIcebreaker] = useState<string>('');
   const [isGeneratingIcebreaker, setIsGeneratingIcebreaker] = useState(false);
@@ -56,12 +58,14 @@ export default function Networker({ user }: NetworkerProps) {
   useEffect(() => {
     loadLeads();
     let unsubscribe: (() => void) | undefined;
+    const unsubscribeSite = siteConfigService.subscribeToSiteConfig(setSiteConfig);
     const initDocs = async () => {
       unsubscribe = await loadDocs();
     };
     initDocs();
     return () => {
       if (unsubscribe) unsubscribe();
+      unsubscribeSite();
     };
   }, [user.id]);
 
@@ -99,7 +103,7 @@ export default function Networker({ user }: NetworkerProps) {
   };
 
   const handleSendEmail = () => {
-    const subject = encodeURIComponent(`Following up from Google Next 2026 - Atos`);
+    const subject = encodeURIComponent(`Following up from ${siteConfig.eventName} - Atos`);
     const body = encodeURIComponent(draftEmail);
     window.location.href = `mailto:${currentLead.email}?subject=${subject}&body=${body}`;
     setView('list');
@@ -252,8 +256,8 @@ export default function Networker({ user }: NetworkerProps) {
         <>
           <div className="flex justify-between items-center mb-8">
             <div>
-              <h1 className="text-3xl font-medium text-[#202124]">Atos Networker</h1>
-              <p className="text-[#5F6368]">Your captured leads from Google Next 2026</p>
+               <h1 className="text-3xl font-medium text-[#202124]">Atos Networker</h1>
+               <p className="text-[#5F6368]">{`Your captured leads from ${siteConfig.eventName}`}</p>
             </div>
           </div>
 
@@ -436,7 +440,7 @@ export default function Networker({ user }: NetworkerProps) {
 
               <div className="bg-[#F8F9FA] p-4 rounded-xl border border-[#DADCE0]">
                 <p className="text-sm font-medium text-[#5F6368] mb-1">To: {currentLead.email}</p>
-                <p className="text-sm font-medium text-[#5F6368]">Subject: Following up from Google Next 2026 - Atos</p>
+                <p className="text-sm font-medium text-[#5F6368]">{`Subject: Following up from ${siteConfig.eventName} - Atos`}</p>
               </div>
               
               <textarea

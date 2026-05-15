@@ -1,17 +1,18 @@
 import { collection, doc, getDoc, setDoc, updateDoc, onSnapshot, getDocs, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { BingoBoard, BingoTile } from '../types';
+import { siteConfigService } from './siteConfigService';
 
 const COLLECTION_NAME = 'Next26_BingoBoards';
 
 const MASTER_CHALLENGES = [
-  "Selfie with a Google Cloud Executive",
+  "Selfie with a {partner} Executive",
   "Photo of a TPU v5e pod",
   "The most impressive GenAI demo booth",
   "A slide showing 'Vertex AI'",
-  "Someone wearing a Google Cloud jacket",
+  "Someone wearing a {partner} jacket",
   "A photo of the main keynote stage",
-  "A Google Cloud partner booth (not Atos)",
+  "A {partner} partner booth (not Atos)",
   "A robot or hardware demo",
   "A slide mentioning 'Gemini 1.5 Pro'",
   "A photo of the Atos/Eviden booth",
@@ -19,7 +20,7 @@ const MASTER_CHALLENGES = [
   "A photo of a data center model",
   "A slide about cybersecurity",
   "A slide about sovereign cloud",
-  "A Google Cloud certification badge",
+  "A {partner} certification badge",
   "Group selfie with 3+ Atos colleagues",
   "An Atos team dinner",
   "Someone wearing Atos/Eviden branded swag",
@@ -28,23 +29,23 @@ const MASTER_CHALLENGES = [
   "High-five with a partner",
   "A colleague looking very tired",
   "A colleague drinking coffee",
-  "A team member at the airport",
-  "A team member with a Google employee",
-  "The Las Vegas Sign",
-  "A casino floor (no gambling photos, just the vibe)",
-  "A fancy Vegas cocktail or meal",
+  "A team member at the airport in {location}",
+  "A team member with a {partner} employee",
+  "A landmark sign in {location}",
+  "A city vibe photo from {location}",
+  "A fancy cocktail or meal in {location}",
   "The Bellagio Fountains",
   "A photo of the Sphere",
-  "A Vegas show ticket or marquee",
+  "A show ticket or marquee from {location}",
   "A replica of a famous landmark",
   "A very expensive car",
   "A palm tree",
   "A neon sign",
   "A street performer",
   "A photo from a high floor window",
-  "A Vegas buffet",
+  "A local buffet in {location}",
   "A slot machine",
-  "A photo of the Mandalay Bay convention center"
+  "A photo of the convention center in {location}"
 ];
 
 function shuffleArray<T>(array: T[]): T[] {
@@ -117,8 +118,14 @@ export const bingoService = {
         return { id: snapshot.id, ...snapshot.data() } as BingoBoard;
       }
 
-      // Create new board
-      const selectedChallenges = shuffleArray(MASTER_CHALLENGES).slice(0, 25);
+      const siteConfig = await siteConfigService.getSiteConfig();
+      const selectedChallenges = shuffleArray(
+        MASTER_CHALLENGES.map((challenge) =>
+          challenge
+            .replaceAll('{location}', siteConfig.location)
+            .replaceAll('{partner}', siteConfig.partner),
+        ),
+      ).slice(0, 25);
       const tiles: BingoTile[] = selectedChallenges.map((challenge, index) => ({
         id: `tile_${index}`,
         challenge,

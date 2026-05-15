@@ -9,6 +9,7 @@ import { photoService } from '../services/photoService';
 import { knowledgeService } from '../services/knowledgeService';
 import { bingoService } from '../services/bingoService';
 import { intelService } from '../services/intelService';
+import { DEFAULT_SITE_CONFIG, siteConfigService } from '../services/siteConfigService';
 import { parseAIJson } from '../lib/aiClient';
 import { DEFAULT_INTEL_SEARCH_QUERY, normaliseRssFeedUrls } from '../lib/intelFeedConfig';
 import { motion, AnimatePresence } from 'motion/react';
@@ -79,7 +80,7 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [leadToEdit, setLeadToEdit] = useState<Lead | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [showVideoAnalysis, setShowVideoAnalysis] = useState(false);
-  const [view, setView] = useState<'demos' | 'metrics' | 'users' | 'leads' | 'gallery' | 'knowledge' | 'intel'>('demos');
+  const [view, setView] = useState<'demos' | 'metrics' | 'users' | 'leads' | 'gallery' | 'knowledge' | 'intel' | 'site'>('demos');
   const [users, setUsers] = useState<User[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -106,6 +107,11 @@ export default function AdminDashboard({ user }: { user: User }) {
   const [isIntelConfigLoading, setIsIntelConfigLoading] = useState(false);
   const [isIntelConfigSaving, setIsIntelConfigSaving] = useState(false);
   const [isIntelIngesting, setIsIntelIngesting] = useState(false);
+  const [siteEventName, setSiteEventName] = useState(DEFAULT_SITE_CONFIG.eventName);
+  const [siteLocation, setSiteLocation] = useState(DEFAULT_SITE_CONFIG.location);
+  const [sitePartner, setSitePartner] = useState(DEFAULT_SITE_CONFIG.partner);
+  const [isSiteConfigLoading, setIsSiteConfigLoading] = useState(false);
+  const [isSiteConfigSaving, setIsSiteConfigSaving] = useState(false);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -131,8 +137,24 @@ export default function AdminDashboard({ user }: { user: User }) {
       loadKnowledgeDocs();
     } else if (view === 'intel') {
       loadIntelConfig();
+    } else if (view === 'site') {
+      loadSiteConfig();
     }
   }, [view, user.role]);
+
+  const loadSiteConfig = async () => {
+    setIsSiteConfigLoading(true);
+    try {
+      const config = await siteConfigService.getSiteConfig();
+      setSiteEventName(config.eventName);
+      setSiteLocation(config.location);
+      setSitePartner(config.partner);
+    } catch (error) {
+      console.error('Failed to load site config', error);
+    } finally {
+      setIsSiteConfigLoading(false);
+    }
+  };
 
   const loadIntelConfig = async () => {
     setIsIntelConfigLoading(true);
@@ -269,6 +291,29 @@ export default function AdminDashboard({ user }: { user: User }) {
       alert('Failed to save feed settings.');
     } finally {
       setIsIntelConfigSaving(false);
+    }
+  };
+
+  const handleSaveSiteConfig = async () => {
+    setIsSiteConfigSaving(true);
+    try {
+      await siteConfigService.saveSiteConfig(
+        {
+          eventName: siteEventName,
+          location: siteLocation,
+          partner: sitePartner,
+        },
+        user.email,
+      );
+      if (window.confirm('Site settings saved. Reset all bingo boards now to apply updated challenges?')) {
+        await bingoService.resetAllBoards();
+      }
+      alert('Site settings saved successfully.');
+    } catch (error) {
+      console.error('Failed to save site config', error);
+      alert('Failed to save site settings.');
+    } finally {
+      setIsSiteConfigSaving(false);
     }
   };
 
@@ -628,6 +673,14 @@ export default function AdminDashboard({ user }: { user: User }) {
                 }`}
               >
                 Intel Feed
+              </button>
+              <button
+                onClick={() => setView('site')}
+                className={`px-6 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
+                  view === 'site' ? 'bg-[#0066A1] text-white shadow-md' : 'text-[#5F6368] hover:bg-[#F1F3F4]'
+                }`}
+              >
+                Site
               </button>
             </div>
             {view === 'demos' && (
@@ -1175,6 +1228,71 @@ export default function AdminDashboard({ user }: { user: User }) {
                 >
                   {isIntelConfigSaving ? <Loader2 className="animate-spin" size={20} /> : <Save size={20} />}
                   {isIntelConfigSaving ? 'Saving...' : 'Save Feed Settings'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'site' && (
+        <div className="bg-white rounded-3xl p-6 md:p-8 border border-[#DADCE0] shadow-sm">
+          <div className="mb-8">
+            <h2 className="text-2xl font-medium text-[#202124]">Site Configuration</h2>
+            <p className="text-[#5F6368]">Customize event details shown across the app</p>
+          </div>
+
+          {isSiteConfigLoading ? (
+            <div className="flex justify-center py-12">
+              <Loader2 className="animate-spin text-[#0066A1]" size={48} />
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">Event Name</label>
+                <input
+                  type="text"
+                  value={siteEventName}
+                  onChange={(e) => setSiteEventName(e.target.value)}
+                  className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
+                  placeholder="Google Next 2026"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">Location</label>
+                <input
+                  type="text"
+                  value={siteLocation}
+                  onChange={(e) => setSiteLocation(e.target.value)}
+                  className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
+                  placeholder="Las Vegas"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-[#3C4043]">Partner</label>
+                <input
+                  type="text"
+                  value={sitePartner}
+                  onChange={(e) => setSitePartner(e.target.value)}
+                  className="w-full px-4 py-3 bg-[#F8F9FA] border border-[#DADCE0] rounded-xl focus:ring-2 focus:ring-[#0066A1] focus:border-transparent outline-none text-sm"
+                  placeholder="Google Cloud"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  onClick={handleSaveSiteConfig}
+                  disabled={isSiteConfigSaving || !siteEventName.trim() || !siteLocation.trim() || !sitePartner.trim()}
+                  className={`flex items-center gap-2 px-6 py-3 rounded-full font-medium transition-colors shadow-md ${
+                    isSiteConfigSaving || !siteEventName.trim() || !siteLocation.trim() || !sitePartner.trim()
+                      ? 'bg-[#F1F3F4] text-[#5F6368]'
+                      : 'bg-[#0066A1] text-white hover:bg-[#00558A]'
+                  }`}
+                >
+                  {isSiteConfigSaving ? <Loader2 className="animate-spin" size={20} /> : <Save size={20} />}
+                  {isSiteConfigSaving ? 'Saving...' : 'Save Site Settings'}
                 </button>
               </div>
             </div>

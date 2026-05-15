@@ -10,6 +10,7 @@ import { knowledgeService } from '../services/knowledgeService';
 import { geminiService } from '../services/geminiService';
 import { intelService } from '../services/intelService';
 import { audioService } from '../services/audioService';
+import { DEFAULT_SITE_CONFIG, siteConfigService } from '../services/siteConfigService';
 import { getIdToken } from '../lib/firebase';
 import Markdown from 'react-markdown';
 import { motion, AnimatePresence } from 'motion/react';
@@ -66,6 +67,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
   const [linkedInPost, setLinkedInPost] = useState<{ id: string, text: string } | null>(null);
   const [audioBriefGeneratedAt, setAudioBriefGeneratedAt] = useState<number | null>(null);
   const [serverHasBrief, setServerHasBrief] = useState<boolean | null>(null);
+  const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
   
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioBufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
@@ -98,10 +100,12 @@ export default function AtosIntel({ user }: AtosIntelProps) {
         return data;
       });
     });
+    const unsubscribeSite = siteConfigService.subscribeToSiteConfig(setSiteConfig);
 
     return () => {
       unsubscribeDocs();
       unsubscribeBriefings();
+      unsubscribeSite();
       stopAudio();
       if (progressInterval.current) clearInterval(progressInterval.current);
     };
@@ -736,7 +740,7 @@ export default function AtosIntel({ user }: AtosIntelProps) {
                   </div>
                 ) : (
                   <p className="text-xs text-[#202124] leading-relaxed font-medium">
-                    {pulseRecap || "Monitoring the pulse of Google Next 2026 for Atos strategic opportunities."}
+                    {pulseRecap || `Monitoring the pulse of ${siteConfig.eventName} for Atos strategic opportunities.`}
                   </p>
                 )}
               </div>

@@ -155,3 +155,9 @@ export interface IntelFeedConfig {
   domainWhitelist: string[];
   rssFeedUrls: string[];
 }
+
+export interface SiteConfig {
+  eventName: string;
+  location: string;
+  partner: string;
+}

@@ -3,6 +3,7 @@ import { GoogleMap, useJsApiLoader, Marker, InfoWindow } from '@react-google-map
 import { MapPin, Navigation, Loader2, Mic, X, Trash2, CheckCircle2 } from 'lucide-react';
 import { User, TeamPin } from '../types';
 import { teamRadarService } from '../services/teamRadarService';
+import { DEFAULT_SITE_CONFIG, siteConfigService } from '../services/siteConfigService';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface TeamRadarProps {
@@ -12,11 +13,6 @@ interface TeamRadarProps {
 const MANDALAY_BAY_CENTER = {
   lat: 36.0917,
   lng: -115.1751
-};
-
-const BOOTH_LOCATION = {
-  lat: 36.0915,
-  lng: -115.1755
 };
 
 const mapContainerStyle = {
@@ -41,6 +37,8 @@ export default function TeamRadar({ user }: TeamRadarProps) {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedPin, setSelectedPin] = useState<TeamPin | null>(null);
   const [isListening, setIsListening] = useState(false);
+  const [siteConfig, setSiteConfig] = useState(DEFAULT_SITE_CONFIG);
+  const [mapCenter, setMapCenter] = useState(MANDALAY_BAY_CENTER);
 
   // We need to use import.meta.env.VITE_GOOGLE_MAPS_API_KEY
   // If it's not provided, we can't load the map.
@@ -65,8 +63,22 @@ export default function TeamRadar({ user }: TeamRadarProps) {
     const unsubscribe = teamRadarService.subscribeToPins((updatedPins) => {
       setPins(updatedPins);
     });
-    return () => unsubscribe();
+    const unsubscribeSite = siteConfigService.subscribeToSiteConfig(setSiteConfig);
+    return () => {
+      unsubscribe();
+      unsubscribeSite();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isLoaded || !window.google?.maps?.Geocoder || !siteConfig.location.trim()) return;
+    const geocoder = new window.google.maps.Geocoder();
+    geocoder.geocode({ address: siteConfig.location }, (results, status) => {
+      if (status !== 'OK' || !results?.[0]?.geometry?.location) return;
+      const location = results[0].geometry.location;
+      setMapCenter({ lat: location.lat(), lng: location.lng() });
+    });
+  }, [isLoaded, siteConfig.location]);
 
   const handleCheckInClick = () => {
     if (!navigator.geolocation) {
@@ -233,7 +245,7 @@ export default function TeamRadar({ user }: TeamRadarProps) {
         ) : (
           <GoogleMap
             mapContainerStyle={mapContainerStyle}
-            center={MANDALAY_BAY_CENTER}
+            center={mapCenter}
             zoom={16}
             onLoad={onLoad}
             onUnmount={onUnmount}
@@ -251,7 +263,7 @@ export default function TeamRadar({ user }: TeamRadarProps) {
           >
             {/* Atos Booth Anchor */}
             <Marker
-              position={BOOTH_LOCATION}
+              position={mapCenter}
               icon={{
                 path: 'M 125,5 155,90 245,90 175,145 200,230 125,180 50,230 75,145 5,90 95,90 z', // Star path
                 fillColor: '#FFD700', // Gold
@@ -261,7 +273,7 @@ export default function TeamRadar({ user }: TeamRadarProps) {
                 scale: 0.1,
                 anchor: new google.maps.Point(125, 125)
               }}
-              title="Atos Booth #2711"
+              title={`${siteConfig.partner} Booth`}
             />
 
             {/* Teammate Pins */}

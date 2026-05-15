@@ -1,0 +1,66 @@
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { SiteConfig } from '../types';
+import { OperationType, handleFirestoreError } from '../lib/firestoreError';
+
+const COLLECTION_NAME = 'System_Config';
+const DOC_ID = 'site_config';
+
+export const DEFAULT_SITE_CONFIG: SiteConfig = {
+  eventName: 'Google Next 2026',
+  location: 'Las Vegas',
+  partner: 'Google Cloud',
+};
+
+const sanitizeSiteConfig = (data: Partial<SiteConfig> | undefined): SiteConfig => ({
+  eventName: typeof data?.eventName === 'string' && data.eventName.trim()
+    ? data.eventName.trim()
+    : DEFAULT_SITE_CONFIG.eventName,
+  location: typeof data?.location === 'string' && data.location.trim()
+    ? data.location.trim()
+    : DEFAULT_SITE_CONFIG.location,
+  partner: typeof data?.partner === 'string' && data.partner.trim()
+    ? data.partner.trim()
+    : DEFAULT_SITE_CONFIG.partner,
+});
+
+export const siteConfigService = {
+  async getSiteConfig(): Promise<SiteConfig> {
+    try {
+      const snap = await getDoc(doc(db, COLLECTION_NAME, DOC_ID));
+      if (!snap.exists()) return DEFAULT_SITE_CONFIG;
+      return sanitizeSiteConfig(snap.data() as Partial<SiteConfig>);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${DOC_ID}`);
+    }
+  },
+
+  async saveSiteConfig(config: SiteConfig, updatedBy: string): Promise<void> {
+    try {
+      const clean = sanitizeSiteConfig(config);
+      await setDoc(doc(db, COLLECTION_NAME, DOC_ID), {
+        ...clean,
+        updatedAt: Date.now(),
+        updatedBy,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `${COLLECTION_NAME}/${DOC_ID}`);
+    }
+  },
+
+  subscribeToSiteConfig(callback: (config: SiteConfig) => void) {
+    return onSnapshot(
+      doc(db, COLLECTION_NAME, DOC_ID),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          callback(DEFAULT_SITE_CONFIG);
+          return;
+        }
+        callback(sanitizeSiteConfig(snapshot.data() as Partial<SiteConfig>));
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, `${COLLECTION_NAME}/${DOC_ID}`);
+      },
+    );
+  },
+};
